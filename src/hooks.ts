@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClockOptions, openStore } from "./context.js";
 import { resolveLocation, sanitizeBranch } from "./paths.js";
+import { LIST_KEYS } from "./schema.js";
 
 export type HookEvent = "session-start" | "pre-compact" | "post-tool-use";
 
@@ -18,9 +19,17 @@ const SESSION_HEADER =
   "Persisted state ledger for this branch (survives compaction). Do not retry rejected approaches. " +
   "Keep it current with ledger_record_event; on a new task use kind=goal with new_task=true.";
 
-const SUMMARY_INSTRUCTION =
-  "A structured state ledger (goal, decisions, rejected approaches, verified facts, active files, blockers) " +
-  "is re-injected after compaction. Do not restate those items in the summary; focus on everything else.";
+/** Custom instructions for the compaction summarizer (PreCompact stdout). */
+function summaryInstruction(ids: string[]): string {
+  const cite = ids.length
+    ? ` Its records ${ids.join(", ")} will be visible verbatim: cite them by id (e.g. "see ${ids[0]}") and do not restate their text, reasons or refs.`
+    : "";
+  return (
+    "A structured state ledger (goal, decisions, rejected approaches, verified facts, active files, blockers) " +
+    "is re-injected after compaction." + cite +
+    " Do not restate those items in the summary or copy the <state-ledger> block; focus on everything else."
+  );
+}
 
 const DEFAULT_REMIND_EVERY = 25;
 
@@ -40,8 +49,11 @@ export function runHook(event: HookEvent, input: HookInput, env: NodeJS.ProcessE
       });
     }
     case "pre-compact": {
-      const { block } = openStore(cwd, env, opts).prepareHandoff();
-      return block ? SUMMARY_INSTRUCTION : "";
+      const store = openStore(cwd, env, opts);
+      const { block } = store.prepareHandoff();
+      if (!block) return "";
+      const ledger = store.load();
+      return summaryInstruction(LIST_KEYS.flatMap((k) => ledger[k].map((e) => e.id)));
     }
     case "post-tool-use":
       return postToolUse(cwd, input, env);

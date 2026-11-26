@@ -107,6 +107,17 @@ describe("pre-compact hook", () => {
     expect(handoff.isError).toBe(false);
     expect(handoff.text).toMatch(/^<state-ledger /);
   });
+
+  it("tells the summarizer which record ids to cite instead of restating them", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    callTool("ledger_record_event", { kind: "decision", text: "use Set" }, root, env);
+    callTool("ledger_record_event", { kind: "rejected", text: "Redis SETNX", reason: "no Redis" }, root, env);
+    callTool("ledger_record_event", { kind: "blocker", text: "need store" }, root, env);
+    const out = runHook("pre-compact", { ...base(), trigger: "auto" }, env);
+    expect(out).toContain("D1, R1, B1");
+    expect(out).toMatch(/cite them by id/i);
+    expect(out).not.toContain("Redis SETNX"); // the instruction itself must not leak record text
+  });
 });
 
 describe("post-tool-use hook", () => {

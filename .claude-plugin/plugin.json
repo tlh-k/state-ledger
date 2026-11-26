@@ -1,6 +1,6 @@
 {
   "name": "state-ledger",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Compaction-proof decision ledger: keeps goal, decisions, rejected approaches, verified facts, active files and blockers across /compact.",
   "author": { "name": "tlh-k" },
   "repository": "https://github.com/tlh-k/state-ledger",

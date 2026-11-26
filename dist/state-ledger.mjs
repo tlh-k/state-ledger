@@ -7606,7 +7606,10 @@ import { createHash } from "node:crypto";
 import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 var SESSION_HEADER = "Persisted state ledger for this branch (survives compaction). Do not retry rejected approaches. Keep it current with ledger_record_event; on a new task use kind=goal with new_task=true.";
-var SUMMARY_INSTRUCTION = "A structured state ledger (goal, decisions, rejected approaches, verified facts, active files, blockers) is re-injected after compaction. Do not restate those items in the summary; focus on everything else.";
+function summaryInstruction(ids) {
+  const cite = ids.length ? ` Its records ${ids.join(", ")} will be visible verbatim: cite them by id (e.g. "see ${ids[0]}") and do not restate their text, reasons or refs.` : "";
+  return "A structured state ledger (goal, decisions, rejected approaches, verified facts, active files, blockers) is re-injected after compaction." + cite + " Do not restate those items in the summary or copy the <state-ledger> block; focus on everything else.";
+}
 var DEFAULT_REMIND_EVERY = 25;
 function runHook(event, input2, env = process.env, opts = {}) {
   const cwd = input2.cwd || process.cwd();
@@ -7621,8 +7624,11 @@ ${block}` }
       });
     }
     case "pre-compact": {
-      const { block } = openStore(cwd, env, opts).prepareHandoff();
-      return block ? SUMMARY_INSTRUCTION : "";
+      const store = openStore(cwd, env, opts);
+      const { block } = store.prepareHandoff();
+      if (!block) return "";
+      const ledger = store.load();
+      return summaryInstruction(LIST_KEYS.flatMap((k) => ledger[k].map((e) => e.id)));
     }
     case "post-tool-use":
       return postToolUse(cwd, input2, env);
@@ -37221,7 +37227,7 @@ function callTool(name, args, cwd, env = process.env, opts = {}) {
 }
 
 // src/version.ts
-var VERSION = "0.2.0";
+var VERSION = "0.3.0";
 
 // src/server.ts
 async function serve() {
