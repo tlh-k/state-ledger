@@ -1,4 +1,4 @@
-import { type SeamOptions, openStore } from "./context.js";
+import { type ClockOptions, openStore } from "./context.js";
 import { LedgerError, type RecordInput } from "./ledger.js";
 import { LockTimeoutError } from "./lock.js";
 
@@ -26,7 +26,7 @@ export function callTool(
   args: Record<string, unknown>,
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
-  opts: SeamOptions = {},
+  opts: ClockOptions = {},
 ): ToolResult {
   try {
     const store = openStore(cwd, env, opts);

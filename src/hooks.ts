@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type SeamOptions, openStore } from "./context.js";
+import { type ClockOptions, openStore } from "./context.js";
 import { resolveLocation, sanitizeBranch } from "./paths.js";
 
 export type HookEvent = "session-start" | "pre-compact" | "post-tool-use";
@@ -27,7 +27,7 @@ const DEFAULT_REMIND_EVERY = 25;
  * Handle one Claude Code hook event and return what to print on stdout.
  * Throws on failure; the CLI wrapper turns every failure into a silent exit 0.
  */
-export function runHook(event: HookEvent, input: HookInput, env: NodeJS.ProcessEnv = process.env, opts: SeamOptions = {}): string {
+export function runHook(event: HookEvent, input: HookInput, env: NodeJS.ProcessEnv = process.env, opts: ClockOptions = {}): string {
   const cwd = input.cwd || process.cwd();
   switch (event) {
     case "session-start": {

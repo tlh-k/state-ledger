@@ -31,7 +31,7 @@ describe("wire format (golden)", () => {
     rec({ kind: "rejected", text: "Redis SETNX", reason: "test ortamında | Redis yok" });
     rec({ kind: "verified", text: "token doğrulama çalışıyor", ref: "src/auth.ts:42" });
     rec({ kind: "file", text: "src/webhook.ts", ref: "handleEvent" });
-    rec({ kind: "blocker", text: "Prod secret\nbekleniyor", ref: "c:\\x" });
+    rec({ kind: "blocker", text: "Prod secret\nbekleniyor" });
     expect(state(12)).toBe(
       [
         "<state-ledger branch=default last_write=12m>",
@@ -58,9 +58,11 @@ describe("wire format (golden)", () => {
     expect(state(60 * 72)).toContain("last_write=3d>");
   });
 
-  it("escapes backslashes", () => {
+  it("escapes backslashes, pipes and every newline style", () => {
     rec({ kind: "decision", text: "path c:\\tmp|x" });
+    rec({ kind: "decision", text: "a\r\nb\rc\nd" });
     expect(state()).toContain("D1|path c:\\\\tmp\\|x|");
+    expect(state()).toContain("D2|a\\nb\\nc\\nd|");
   });
 
   it("says empty for an empty ledger", () => {
@@ -162,6 +164,8 @@ describe("budget", () => {
     expect(out).toContain("B1|keep me too");
     expect(out).toContain("V20|");
     expect(out).not.toContain("V1|");
+    // files are untouched while verified facts are still being trimmed
+    for (let i = 1; i <= 10; i++) expect(out).toContain(`F${i}|`);
   });
 
   it("trims files only after every verified fact is gone", () => {
@@ -209,5 +213,22 @@ describe("robustness", () => {
     callTool("ledger_record_event", { kind: "decision", text: "a" }, join(repo, "sub"), {});
     expect(existsSync(join(repo, ".state-ledger", "feature__x.json"))).toBe(true);
     expect(callTool("ledger_get_state", {}, repo, {}).text).toContain("branch=feature/x");
+  });
+
+  it("maps characters outside [A-Za-z0-9._-] to '-'", () => {
+    const repo = mkdtempSync(join(tmpdir(), "slg-"));
+    execFileSync("git", ["init", "-q", "-b", "fix/a+b@c"], { cwd: repo });
+    callTool("ledger_record_event", { kind: "decision", text: "a" }, repo, {});
+    expect(existsSync(join(repo, ".state-ledger", "fix__a-b-c.json"))).toBe(true);
+  });
+
+  it("uses 'detached' for a detached HEAD", () => {
+    const repo = mkdtempSync(join(tmpdir(), "slg-"));
+    const git = (...a: string[]) => execFileSync("git", a, { cwd: repo });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x");
+    git("checkout", "-q", "--detach");
+    callTool("ledger_record_event", { kind: "decision", text: "a" }, repo, {});
+    expect(existsSync(join(repo, ".state-ledger", "detached.json"))).toBe(true);
   });
 });
