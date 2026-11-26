@@ -1,0 +1,11 @@
+{
+  "name": "state-ledger",
+  "owner": { "name": "tlh-k" },
+  "plugins": [
+    {
+      "name": "state-ledger",
+      "source": "./",
+      "description": "Compaction-proof decision ledger for coding agents."
+    }
+  ]
+}
