@@ -1,0 +1,5 @@
+node_modules/
+.state-ledger/
+coverage/
+*.log
+.DS_Store
