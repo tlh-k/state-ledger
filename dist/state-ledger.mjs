@@ -7544,7 +7544,7 @@ var LedgerStore = class {
   }
   /** Permanently apply the budget trim and return the block to inject. */
   prepareHandoff() {
-    const archived = this.mutate((l, arch) => {
+    const { archived, kept } = this.mutate((l, arch) => {
       const { dropped } = renderWithDrops(l, { now: this.now() });
       for (const id of dropped) {
         for (const key of ["verified_facts", "active_files"]) {
@@ -7552,9 +7552,9 @@ var LedgerStore = class {
           if (idx >= 0) arch(KEY_TO_KIND[key], l[key].splice(idx, 1)[0], "budget");
         }
       }
-      return dropped;
+      return { archived: dropped, kept: LIST_KEYS.flatMap((k) => l[k].map((e) => e.id)) };
     });
-    return { block: this.render(), archived };
+    return { block: this.render(), archived, kept };
   }
   /** Archive everything and start empty (ids keep counting). */
   reset() {
@@ -7624,11 +7624,8 @@ ${block}` }
       });
     }
     case "pre-compact": {
-      const store = openStore(cwd, env, opts);
-      const { block } = store.prepareHandoff();
-      if (!block) return "";
-      const ledger = store.load();
-      return summaryInstruction(LIST_KEYS.flatMap((k) => ledger[k].map((e) => e.id)));
+      const { block, kept } = openStore(cwd, env, opts).prepareHandoff();
+      return block ? summaryInstruction(kept) : "";
     }
     case "post-tool-use":
       return postToolUse(cwd, input2, env);
@@ -37227,7 +37224,7 @@ function callTool(name, args, cwd, env = process.env, opts = {}) {
 }
 
 // src/version.ts
-var VERSION = "0.3.0";
+var VERSION = "0.3.1";
 
 // src/server.ts
 async function serve() {

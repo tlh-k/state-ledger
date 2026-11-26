@@ -155,7 +155,8 @@ B1|Prod webhook secret'ı kullanıcıdan bekleniyor
    geçtiyse akışı kesmeden tek satır hatırlatma ekler ve sayacı sıfırlar. Sayaç ana defterin
    kilidinden bağımsız, oturum başına ayrı küçük bir dosyadadır.
 3. **`PreCompact`** (manual + auto): kalıcı budama (`prepare_handoff`) çalışır; stdout ile özetleyiciye
-   "defterdeki kararları/reddedilen yolları özette tekrar etme" talimatı verilir. Compaction asla
+   aktif kayıt kimlikleri listelenip "bunlara kimlikle atıf yap (`see R1`), metinlerini tekrar etme"
+   talimatı verilir. Ölçümde blok hiç kopyalanmadı, düz yazıyla tekrar azaldı ama sıfırlanmadı (ADR 0005). Compaction asla
    engellenmez.
 4. **`SessionStart` / `compact`:** temizlenmiş defter yeni pencereye enjekte edilir.
 

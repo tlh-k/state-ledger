@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClockOptions, openStore } from "./context.js";
 import { resolveLocation, sanitizeBranch } from "./paths.js";
-import { LIST_KEYS } from "./schema.js";
 
 export type HookEvent = "session-start" | "pre-compact" | "post-tool-use";
 
@@ -49,11 +48,8 @@ export function runHook(event: HookEvent, input: HookInput, env: NodeJS.ProcessE
       });
     }
     case "pre-compact": {
-      const store = openStore(cwd, env, opts);
-      const { block } = store.prepareHandoff();
-      if (!block) return "";
-      const ledger = store.load();
-      return summaryInstruction(LIST_KEYS.flatMap((k) => ledger[k].map((e) => e.id)));
+      const { block, kept } = openStore(cwd, env, opts).prepareHandoff();
+      return block ? summaryInstruction(kept) : "";
     }
     case "post-tool-use":
       return postToolUse(cwd, input, env);

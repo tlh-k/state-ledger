@@ -180,8 +180,8 @@ export class LedgerStore {
   }
 
   /** Permanently apply the budget trim and return the block to inject. */
-  prepareHandoff(): { block: string; archived: string[] } {
-    const archived = this.mutate((l, arch) => {
+  prepareHandoff(): { block: string; archived: string[]; kept: string[] } {
+    const { archived, kept } = this.mutate((l, arch) => {
       const { dropped } = renderWithDrops(l, { now: this.now() });
       for (const id of dropped) {
         for (const key of ["verified_facts", "active_files"] as const) {
@@ -189,9 +189,10 @@ export class LedgerStore {
           if (idx >= 0) arch(KEY_TO_KIND[key], l[key].splice(idx, 1)[0], "budget");
         }
       }
-      return dropped;
+      // ids still active after the trim, read under the same lock
+      return { archived: dropped, kept: LIST_KEYS.flatMap((k) => l[k].map((e) => e.id)) };
     });
-    return { block: this.render(), archived };
+    return { block: this.render(), archived, kept };
   }
 
   /** Archive everything and start empty (ids keep counting). */

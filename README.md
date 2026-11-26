@@ -45,7 +45,7 @@ This writes the MCP server config and a short rules block (`.cursor/rules`, `.cl
 | --- | --- |
 | Session start (`startup`, `resume`, `clear`, `compact`, `fork`) | If the ledger is non-empty, it is added as **message content** (never the system prompt), so the KV-cache prefix stays intact. On `resume` it is skipped if this session already received the same content; every other source always injects. |
 | During work | The agent calls `ledger_record_event` (guided by the skill/rules). After 25 tool calls without a record, a one-line reminder is added. |
-| `PreCompact` | The ledger is pruned to budget, and the summarizer is told not to restate ledger items. |
+| `PreCompact` | The ledger is pruned to budget. The summarizer gets the active record ids and is asked to cite them by id instead of restating them. |
 | After compaction | `SessionStart:compact` re-injects the cleaned ledger. |
 
 ### MCP tools
@@ -91,7 +91,7 @@ state-ledger reset    # archive everything for the current branch
 
 ## Known limitations
 
-- The PreCompact instruction reaches the summarizer, but the summarizer does not always follow it. If the ledger itself was the topic of the conversation, the summary may still restate it.
+- The PreCompact instruction lists the active record ids and asks the summarizer to cite them (`see R1`) instead of restating them. In realistic sessions the block itself was never copied, but the summary still restates a few records in prose: about 4–5 lines per summary, down from 5–6. The summarizer is the client's model, so this is mitigated, not prevented.
 - Hooks run in Claude Code only. In Cursor, Cline and Codex, recording relies on the rules block, and the `last_write` field shows how long ago the agent last recorded.
 - A forked session may carry one extra copy of the block.
 

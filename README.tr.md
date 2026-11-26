@@ -119,7 +119,7 @@ Bu komut `.clinerules/state-ledger.md` dosyasını yazar ve MCP ayarı için bir
 | --- | --- |
 | Oturum başında | Defter doluysa bağlama eklenir. Ekleme her zaman **mesaj içeriğine** yapılır, sistem istemine dokunulmaz; böylece KV cache bozulmaz. `resume` ile yeniden açılan oturumda, defter değişmediyse tekrar eklenmez; diğer tüm durumlarda (`startup`, `clear`, `compact`, `fork`) eklenir. |
 | Çalışırken | Ajan, skill'deki kurallara göre `ledger_record_event` ile kayıt yapar. 25 araç çağrısı boyunca kayıt yapılmazsa tek satırlık, akışı kesmeyen bir hatırlatma gelir. |
-| Compaction öncesinde (`PreCompact`) | Defter bütçeye göre budanır ve özetleyiciye "defterdekileri özette tekrar etme" talimatı verilir. Compaction asla engellenmez. |
+| Compaction öncesinde (`PreCompact`) | Defter bütçeye göre budanır. Özetleyiciye aktif kayıt kimlikleri verilir ve bunlara kimlikle atıf yapması, metinlerini tekrarlamaması istenir. Compaction asla engellenmez. |
 | Compaction sonrasında | Temizlenmiş defter yeni pencereye eklenir. |
 | Yeni bir göreve geçildiğinde | Ajan `kind: "goal"` ve `new_task: true` ile kayıt yapar; eski defter arşive taşınır. |
 
@@ -177,7 +177,7 @@ npx -y github:tlh-k/state-ledger reset
 
 ## Bilinen sınırlar
 
-- PreCompact talimatı özetleyiciye iletilir, ama özetleyicinin buna uyması garanti değildir. Konuşmanın konusu defterin kendisiyse özet yine de defterden bahsedebilir.
+- PreCompact talimatı aktif kayıt kimliklerini listeler ve özetleyiciden metinleri tekrarlamak yerine kimlikle atıf yapmasını (`see R1`) ister. Gerçekçi oturumlarda blok hiç kopyalanmadı, ama özet birkaç kaydı yine de düz yazıyla tekrar ediyor: özet başına yaklaşık 4–5 satır (önceden 5–6). Özetleyici istemcinin kendi modeli olduğu için bu tamamen önlenemiyor, yalnızca azaltılıyor.
 - Kancalar şu an yalnızca Claude Code'da çalışır. Cursor, Cline ve Codex'te kayıt, kural dosyasındaki yönergeye dayanır; blokta görünen `last_write` değeri ajanın ne zamandır kayıt yapmadığını gösterir.
 - Fork edilen bir oturumda blok bir kez fazladan görünebilir.
 - OpenCode desteği ve npm yayını v2'ye bırakıldı.

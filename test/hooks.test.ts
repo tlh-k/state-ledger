@@ -118,6 +118,21 @@ describe("pre-compact hook", () => {
     expect(out).toMatch(/cite them by id/i);
     expect(out).not.toContain("Redis SETNX"); // the instruction itself must not leak record text
   });
+
+  it("omits the citation clause when only a goal is recorded", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    const out = runHook("pre-compact", { ...base(), trigger: "auto" }, env);
+    expect(out).toMatch(/Do not restate/);
+    expect(out).not.toMatch(/cite them by id/i);
+  });
+
+  it("returns the kept ids from the handoff itself", () => {
+    for (let i = 0; i < 20; i++) callTool("ledger_record_event", { kind: "verified", text: "x".repeat(190) }, root, env);
+    const out = runHook("pre-compact", { ...base(), trigger: "auto" }, env);
+    // budget-trimmed ids are archived and must not be cited
+    expect(out).not.toMatch(/\bV1\b/);
+    expect(out).toMatch(/\bV20\b/);
+  });
 });
 
 describe("post-tool-use hook", () => {

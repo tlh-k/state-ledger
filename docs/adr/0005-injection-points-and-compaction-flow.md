@@ -21,3 +21,11 @@ A real-session check (#4) showed that every `claude --resume` fired `SessionStar
 Only `resume` is deduplicated now. The hook keeps a lock-free digest of the injected block body (header excluded, since `last_write` changes every minute) under `sessions/<session_id>`. If that digest has not changed, the hook skips the block.
 
 `startup`, `clear` and `compact` always inject, because the context is empty. `fork` also always injects, because the hook does not know the parent's session id; a fork may therefore hold one extra copy. A missing `session_id`, or a digest that cannot be read or written, also falls back to injecting.
+
+## Amendment (2026-11-26): summarizer cites ids (#5)
+
+The PreCompact instruction now lists the active record ids, which `prepare_handoff` reads under its lock, and asks the summarizer to cite them by id instead of restating them.
+
+This was measured in realistic sessions with haiku and a manual `/compact`. In all 5 runs, before and after the change, the verbatim block was never copied. Prose restatement fell only slightly: about 5.5 to 4.7 lines and about 1,780 to 1,420 characters per summary, while id citations roughly doubled.
+
+Restating is mitigated, not prevented. The summarizer is the client's own model, and the design excludes blocking compaction or a second LLM call.
