@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import { chmodSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 
 const out = "dist/state-ledger.mjs";
 await build({
@@ -17,3 +18,6 @@ await build({
 });
 chmodSync(out, 0o755);
 console.log(`built ${out}`);
+
+// The repo root doubles as an Antigravity plugin; regenerate its files from the code.
+execFileSync(process.execPath, [out, "write-antigravity-plugin", "."], { stdio: "inherit" });

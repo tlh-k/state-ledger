@@ -1,0 +1,8 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "state-ledger",
+  "displayName": "State Ledger",
+  "version": "0.4.0",
+  "description": "Compaction-proof decision ledger: goal, decisions, rejected approaches, verified facts, files and blockers survive context checkpoints.",
+  "repository": "https://github.com/tlh-k/state-ledger"
+}

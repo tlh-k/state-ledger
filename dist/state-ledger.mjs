@@ -6,6 +6,14 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
+};
 var __commonJS = (cb, mod) => function __require() {
   try {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -33,6 +41,85 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
   mod
 ));
+
+// src/instructions.ts
+var RULES_BLOCK, MARK_START, MARK_END;
+var init_instructions = __esm({
+  "src/instructions.ts"() {
+    "use strict";
+    RULES_BLOCK = `## State ledger (MCP: state-ledger)
+
+This project keeps a compaction-proof decision ledger. Rules:
+
+1. At the start of every session, call \`ledger_get_state\` once and respect it. Never retry an approach listed under \`rejected\`.
+2. Call \`ledger_record_event\` right away when:
+   - a design or code decision is settled \u2192 \`kind: "decision"\`
+   - an approach fails (test, build, user veto) \u2192 \`kind: "rejected"\` with a short \`reason\`
+   - a fact is verified (test passed, behaviour confirmed) \u2192 \`kind: "verified"\` with \`ref\` like \`src/a.ts:42\`
+   - you start focusing on a file \u2192 \`kind: "file"\` (text = path, ref = symbol/line)
+   - you are blocked or need the user \u2192 \`kind: "blocker"\`; close it with \`resolves: "B1"\`
+3. When the user switches to a **new task**, call \`ledger_record_event\` with \`kind: "goal"\` and \`new_task: true\` so the old ledger is archived.
+4. Keep entries short (text \u2264200 chars, no prose). Use \`supersedes: "<id>"\` instead of adding a contradicting record.
+5. Before a long context reset (or when asked to hand off), call \`ledger_prepare_handoff\`.
+`;
+    MARK_START = "<!-- state-ledger:start -->";
+    MARK_END = "<!-- state-ledger:end -->";
+  }
+});
+
+// src/version.ts
+var VERSION;
+var init_version = __esm({
+  "src/version.ts"() {
+    "use strict";
+    VERSION = "0.4.0";
+  }
+});
+
+// src/antigravity.ts
+var antigravity_exports = {};
+__export(antigravity_exports, {
+  antigravityPluginFiles: () => antigravityPluginFiles
+});
+function antigravityPluginFiles() {
+  return {
+    ".antigravity-plugin/plugin.json": json({
+      $schema: "https://antigravity.google/schemas/v1/plugin.json",
+      name: "state-ledger",
+      displayName: "State Ledger",
+      version: VERSION,
+      description: "Compaction-proof decision ledger: goal, decisions, rejected approaches, verified facts, files and blockers survive context checkpoints.",
+      repository: "https://github.com/tlh-k/state-ledger"
+    }),
+    "hooks.json": json({
+      "state-ledger": {
+        enabled: true,
+        SessionStart: [hook("session-start")],
+        PreInvocation: [hook("pre-invocation")],
+        PostToolUse: [{ matcher: "*", hooks: [hook("post-tool-use")] }]
+      }
+    }),
+    "mcp_config.json": json({
+      mcpServers: { "state-ledger": { command: "node", args: ["${PLUGIN_ROOT}/dist/state-ledger.mjs", "serve"] } }
+    }),
+    "rules/AGENTS.md": RULES_BLOCK
+  };
+}
+var hook, json;
+var init_antigravity = __esm({
+  "src/antigravity.ts"() {
+    "use strict";
+    init_instructions();
+    init_version();
+    hook = (event) => ({
+      type: "command",
+      // Antigravity runs plugin hooks with cwd = <plugin-root>.
+      command: `node ./dist/state-ledger.mjs hook ${event} --client antigravity`,
+      timeout: 10
+    });
+    json = (v) => JSON.stringify(v, null, 2) + "\n";
+  }
+});
 
 // node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS({
@@ -2236,8 +2323,8 @@ var require_resolve = __commonJS({
       }
       return count;
     }
-    function getFullPath(resolver, id = "", normalize) {
-      if (normalize !== false)
+    function getFullPath(resolver, id = "", normalize2) {
+      if (normalize2 !== false)
         id = normalizeId(id);
       const p = resolver.parse(id);
       return _getFullPath(resolver, p);
@@ -3866,7 +3953,7 @@ var require_fast_uri = __commonJS({
       }
       return stringScheme;
     }
-    function normalize(uri, options) {
+    function normalize2(uri, options) {
       if (typeof uri === "string") {
         uri = /** @type {T} */
         normalizeString(uri, options);
@@ -4266,7 +4353,7 @@ var require_fast_uri = __commonJS({
     }
     var fastUri = {
       SCHEMES,
-      normalize,
+      normalize: normalize2,
       resolve,
       resolveComponent,
       equal,
@@ -7603,39 +7690,148 @@ function openStore(cwd, env = process.env, opts = {}) {
 
 // src/hooks.ts
 import { createHash } from "node:crypto";
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join3 } from "node:path";
+var HOOK_CLIENTS = ["claude", "gemini", "copilot", "antigravity"];
+var hookSpecific = (eventName, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: eventName, additionalContext: text } });
+var PROTOCOLS = {
+  claude: {
+    envelope: hookSpecific,
+    empty: "",
+    deferredReinject: false,
+    toolEventName: "PostToolUse",
+    preCompactOutput: (ids) => summaryInstruction(ids)
+  },
+  gemini: {
+    envelope: hookSpecific,
+    empty: "{}",
+    // Gemini CLI requires stdout to be a JSON object
+    deferredReinject: true,
+    toolEventName: "AfterTool",
+    preCompactOutput: () => "{}"
+  },
+  copilot: {
+    envelope: (_name, text) => JSON.stringify({ additionalContext: text }),
+    empty: "",
+    deferredReinject: true,
+    toolEventName: "postToolUse",
+    preCompactOutput: () => ""
+  },
+  antigravity: {
+    envelope: (_name, text) => JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] }),
+    empty: "{}",
+    // Antigravity hooks must always write a JSON object
+    deferredReinject: false,
+    // no compaction hook at all; see pre-invocation
+    toolEventName: "PostToolUse",
+    preCompactOutput: () => "{}"
+  }
+};
+function normalize(raw, client) {
+  const cwd = raw.cwd || raw.workspacePaths?.[0] || (client === "antigravity" ? void 0 : process.cwd());
+  if (!cwd) return void 0;
+  const sessionId = raw.session_id ?? raw.sessionId ?? raw.conversationId;
+  return {
+    cwd,
+    ...sessionId ? { sessionId } : {},
+    ...raw.source ? { source: raw.source } : {},
+    toolName: raw.tool_name ?? raw.toolName ?? raw.toolCall?.name ?? "",
+    ...typeof raw.initialNumSteps === "number" ? { initialNumSteps: raw.initialNumSteps } : {}
+  };
+}
 var SESSION_HEADER = "Persisted state ledger for this branch (survives compaction). Do not retry rejected approaches. Keep it current with ledger_record_event; on a new task use kind=goal with new_task=true.";
 function summaryInstruction(ids) {
   const cite = ids.length ? ` Its records ${ids.join(", ")} will be visible verbatim: cite them by id (e.g. "see ${ids[0]}") and do not restate their text, reasons or refs.` : "";
   return "A structured state ledger (goal, decisions, rejected approaches, verified facts, active files, blockers) is re-injected after compaction." + cite + " Do not restate those items in the summary or copy the <state-ledger> block; focus on everything else.";
 }
 var DEFAULT_REMIND_EVERY = 25;
-function runHook(event, input2, env = process.env, opts = {}) {
-  const cwd = input2.cwd || process.cwd();
+function runHook(event, raw, env = process.env, opts = {}) {
+  const client = opts.client ?? "claude";
+  const proto = PROTOCOLS[client];
+  const input2 = normalize(raw, client);
+  const out = input2 ? dispatch(event, input2, env, opts, proto) : "";
+  return out || proto.empty;
+}
+function dispatch(event, input2, env, opts, proto) {
+  const session = new SessionFiles(input2, env);
+  const reinject = (eventName) => {
+    if (!session.takePending()) return "";
+    const block = openStore(input2.cwd, env, opts).render();
+    return block ? proto.envelope(eventName, `${SESSION_HEADER}
+${block}`) : "";
+  };
   switch (event) {
     case "session-start": {
-      const block = openStore(cwd, env, opts).render();
-      if (!block) return "";
-      if (!shouldInject(cwd, input2, block, env)) return "";
-      return JSON.stringify({
-        hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `${SESSION_HEADER}
-${block}` }
-      });
+      const block = openStore(input2.cwd, env, opts).render();
+      if (!block || !shouldInject(session, input2, block)) return "";
+      return proto.envelope("SessionStart", `${SESSION_HEADER}
+${block}`);
     }
     case "pre-compact": {
-      const { block, kept } = openStore(cwd, env, opts).prepareHandoff();
-      return block ? summaryInstruction(kept) : "";
+      const { block, kept } = openStore(input2.cwd, env, opts).prepareHandoff();
+      if (!block) return "";
+      if (proto.deferredReinject) session.setPending();
+      return proto.preCompactOutput(kept);
     }
-    case "post-tool-use":
-      return postToolUse(cwd, input2, env);
+    case "before-agent":
+      return reinject("BeforeAgent");
+    case "pre-invocation":
+      if (session.stepsDropped(input2.initialNumSteps)) session.setPending();
+      return reinject("PreInvocation");
+    case "post-tool-use": {
+      const reminder = postToolUse(session, input2, env, proto);
+      return (proto.deferredReinject ? reinject(proto.toolEventName) : "") || reminder;
+    }
+    default:
+      return "";
   }
 }
-function shouldInject(cwd, input2, block, env) {
-  if (!input2.session_id) return true;
+var SessionFiles = class {
+  constructor(input2, env) {
+    this.input = input2;
+    this.env = env;
+  }
+  input;
+  env;
+  path(kind, fallbackId) {
+    const id = this.input.sessionId ?? fallbackId;
+    if (!id) return void 0;
+    const root = resolveLocation(this.input.cwd, this.env).dir;
+    const dir = join3(root, kind);
+    if (!existsSync2(dir)) mkdirSync2(dir, { recursive: true });
+    const gi = join3(root, ".gitignore");
+    if (!existsSync2(gi)) writeFileSync2(gi, "*\n");
+    return join3(dir, sanitizeBranch(id));
+  }
+  setPending() {
+    const file2 = this.path("pending");
+    if (file2) writeFileSync2(file2, "1");
+  }
+  /** True once if a re-injection is pending; clears the flag. */
+  takePending() {
+    const file2 = this.path("pending");
+    if (!file2 || !existsSync2(file2)) return false;
+    rmSync(file2, { force: true });
+    return true;
+  }
+  /** Record this call's step count; true if it went down since the previous call. */
+  stepsDropped(steps) {
+    const file2 = this.path("steps");
+    if (steps === void 0 || !file2) return false;
+    let prev = -1;
+    try {
+      prev = parseInt(readFileSync2(file2, "utf8"), 10);
+    } catch {
+    }
+    writeFileSync2(file2, String(steps));
+    return prev >= 0 && steps < prev;
+  }
+};
+function shouldInject(session, input2, block) {
   try {
+    const file2 = session.path("sessions");
+    if (!file2) return true;
     const digest = createHash("sha256").update(block.slice(block.indexOf("\n") + 1)).digest("hex");
-    const file2 = sessionFile(cwd, env, "sessions", input2.session_id);
     let seen = "";
     try {
       seen = readFileSync2(file2, "utf8");
@@ -7647,21 +7843,12 @@ function shouldInject(cwd, input2, block, env) {
   }
   return true;
 }
-function sessionFile(cwd, env, kind, sessionId) {
-  const root = resolveLocation(cwd, env).dir;
-  const dir = join3(root, kind);
-  if (!existsSync2(dir)) mkdirSync2(dir, { recursive: true });
-  const gi = join3(root, ".gitignore");
-  if (!existsSync2(gi)) writeFileSync2(gi, "*\n");
-  return join3(dir, sanitizeBranch(sessionId));
-}
-function postToolUse(cwd, input2, env) {
+function postToolUse(session, input2, env, proto) {
   const raw = env.STATE_LEDGER_REMIND_EVERY;
   const every = raw === void 0 || raw === "" ? DEFAULT_REMIND_EVERY : Number(raw);
   if (!Number.isFinite(every) || every <= 0) return "";
-  const file2 = sessionFile(cwd, env, "counters", input2.session_id || "unknown");
-  const tool = input2.tool_name || "";
-  if (tool === "ledger_record_event" || tool.endsWith("__ledger_record_event")) {
+  const file2 = session.path("counters", "unknown");
+  if (input2.toolName.endsWith("ledger_record_event")) {
     writeFileSync2(file2, "0");
     return "";
   }
@@ -7673,49 +7860,48 @@ function postToolUse(cwd, input2, env) {
   n++;
   if (n >= every) {
     writeFileSync2(file2, "0");
-    return JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PostToolUse",
-        additionalContext: `ledger: ${n} tool calls since last record. If a decision was made or an approach failed, call ledger_record_event.`
-      }
-    });
+    return proto.envelope(
+      proto.toolEventName,
+      `ledger: ${n} tool calls since last record. If a decision was made or an approach failed, call ledger_record_event.`
+    );
   }
   writeFileSync2(file2, String(n));
   return "";
 }
 
 // src/init.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "node:fs";
+init_antigravity();
+init_instructions();
+import { copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join as join4 } from "node:path";
-
-// src/instructions.ts
-var RULES_BLOCK = `## State ledger (MCP: state-ledger)
-
-This project keeps a compaction-proof decision ledger. Rules:
-
-1. At the start of every session, call \`ledger_get_state\` once and respect it. Never retry an approach listed under \`rejected\`.
-2. Call \`ledger_record_event\` right away when:
-   - a design or code decision is settled \u2192 \`kind: "decision"\`
-   - an approach fails (test, build, user veto) \u2192 \`kind: "rejected"\` with a short \`reason\`
-   - a fact is verified (test passed, behaviour confirmed) \u2192 \`kind: "verified"\` with \`ref\` like \`src/a.ts:42\`
-   - you start focusing on a file \u2192 \`kind: "file"\` (text = path, ref = symbol/line)
-   - you are blocked or need the user \u2192 \`kind: "blocker"\`; close it with \`resolves: "B1"\`
-3. When the user switches to a **new task**, call \`ledger_record_event\` with \`kind: "goal"\` and \`new_task: true\` so the old ledger is archived.
-4. Keep entries short (text \u2264200 chars, no prose). Use \`supersedes: "<id>"\` instead of adding a contradicting record.
-5. Before a long context reset (or when asked to hand off), call \`ledger_prepare_handoff\`.
-`;
-var MARK_START = "<!-- state-ledger:start -->";
-var MARK_END = "<!-- state-ledger:end -->";
-
-// src/init.ts
-var CLIENTS = ["claude", "cursor", "cline", "codex"];
+import { fileURLToPath } from "node:url";
+var CLIENTS = ["claude", "cursor", "cline", "codex", "gemini", "copilot", "antigravity"];
 var NPX_COMMAND = { command: "npx", args: ["-y", "github:tlh-k/state-ledger", "serve"] };
+var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var asObject = (v) => isObject(v) ? v : {};
+var asArray = (v) => Array.isArray(v) ? v : [];
+function readJson(path) {
+  if (!existsSync3(path)) return {};
+  const text = readFileSync3(path, "utf8");
+  if (!text.trim()) return {};
+  try {
+    return asObject(JSON.parse(text));
+  } catch {
+    return void 0;
+  }
+}
+function readJsonStrict(path) {
+  const cfg = readJson(path);
+  if (!cfg) throw new Error(`${path} is not valid JSON; fix or remove it and re-run`);
+  return cfg;
+}
 function write(path, content, log) {
   mkdirSync3(dirname(path), { recursive: true });
   writeFileSync3(path, content);
   log.push(`wrote ${path}`);
 }
+var writeJson = (path, v, log) => write(path, JSON.stringify(v, null, 2) + "\n", log);
 function upsertBlock(existing, block) {
   const wrapped = `${MARK_START}
 ${block.trim()}
@@ -7725,17 +7911,31 @@ ${MARK_END}`;
   if (s >= 0 && e > s) return existing.slice(0, s) + wrapped + existing.slice(e + MARK_END.length);
   return (existing.trimEnd() ? existing.trimEnd() + "\n\n" : "") + wrapped + "\n";
 }
-function mergeMcpJson(path, log) {
-  let cfg = {};
-  if (existsSync3(path)) {
-    try {
-      cfg = JSON.parse(readFileSync3(path, "utf8"));
-    } catch {
-      throw new Error(`${path} is not valid JSON; fix or remove it and re-run`);
-    }
-  }
-  cfg.mcpServers = { ...cfg.mcpServers ?? {}, "state-ledger": NPX_COMMAND };
-  write(path, JSON.stringify(cfg, null, 2) + "\n", log);
+function writeRules(path, log) {
+  write(path, upsertBlock(existsSync3(path) ? readFileSync3(path, "utf8") : "", RULES_BLOCK), log);
+}
+function mergeServer(path, key, server, log) {
+  const cfg = readJsonStrict(path);
+  cfg[key] = { ...asObject(cfg[key]), "state-ledger": server };
+  writeJson(path, cfg, log);
+}
+function bundlePath(opts) {
+  const src = opts.bundleSource ?? fileURLToPath(import.meta.url);
+  if (!src.endsWith(".mjs")) throw new Error("init must run from the built bundle (npx -y github:tlh-k/state-ledger init \u2026)");
+  return src;
+}
+function installBundle(home, opts, log) {
+  const dest = join4(home, ".state-ledger", "state-ledger.mjs");
+  mkdirSync3(dirname(dest), { recursive: true });
+  copyFileSync(bundlePath(opts), dest);
+  log.push(`installed ${dest}`);
+  return dest;
+}
+var hookCommand = (bundle, event, client) => `node "${bundle}" hook ${event} --client ${client}`;
+function withGeminiHook(groups, command) {
+  const ours = (h) => isObject(h) && h.name === "state-ledger";
+  const kept = asArray(groups).map((g) => isObject(g) ? { ...g, hooks: asArray(g.hooks).filter((h) => !ours(h)) } : g).filter((g) => !isObject(g) || asArray(g.hooks).length > 0);
+  return [...kept, { hooks: [{ type: "command", name: "state-ledger", command, timeout: 1e4 }] }];
 }
 function init(opts) {
   const log = [];
@@ -7750,7 +7950,7 @@ function init(opts) {
       );
       break;
     case "cursor": {
-      mergeMcpJson(join4(p, ".cursor", "mcp.json"), log);
+      mergeServer(join4(p, ".cursor", "mcp.json"), "mcpServers", NPX_COMMAND, log);
       const mdc = `---
 description: State ledger rules (compaction-proof decisions)
 alwaysApply: true
@@ -7768,6 +7968,49 @@ ${RULES_BLOCK}`;
       );
       break;
     }
+    case "gemini": {
+      const bundle = installBundle(home, opts, log);
+      const path = join4(home, ".gemini", "settings.json");
+      const cfg = readJsonStrict(path);
+      cfg.mcpServers = { ...asObject(cfg.mcpServers), "state-ledger": { command: "node", args: [bundle, "serve"] } };
+      const hooks = asObject(cfg.hooks);
+      const events = { SessionStart: "session-start", PreCompress: "pre-compact", BeforeAgent: "before-agent", AfterTool: "post-tool-use" };
+      for (const [name, event] of Object.entries(events)) hooks[name] = withGeminiHook(hooks[name], hookCommand(bundle, event, "gemini"));
+      cfg.hooks = hooks;
+      writeJson(path, cfg, log);
+      writeRules(join4(p, "GEMINI.md"), log);
+      break;
+    }
+    case "copilot": {
+      const bundle = installBundle(home, opts, log);
+      mergeServer(join4(home, ".copilot", "mcp-config.json"), "mcpServers", { type: "local", command: "node", args: [bundle, "serve"], tools: ["*"] }, log);
+      const hook2 = (event) => {
+        const cmd = hookCommand(bundle, event, "copilot");
+        return [{ type: "command", bash: cmd, powershell: cmd, timeoutSec: 10 }];
+      };
+      writeJson(
+        join4(home, ".copilot", "hooks", "state-ledger.json"),
+        { version: 1, hooks: { sessionStart: hook2("session-start"), preCompact: hook2("pre-compact"), postToolUse: hook2("post-tool-use") } },
+        log
+      );
+      const vscode = join4(p, ".vscode", "mcp.json");
+      const server = { type: "stdio", ...NPX_COMMAND };
+      if (readJson(vscode)) mergeServer(vscode, "servers", server, log);
+      else log.push(`add this server to ${vscode} under "servers" (the file has comments, so it was not edited):`, JSON.stringify({ "state-ledger": server }, null, 2));
+      writeRules(join4(p, ".github", "copilot-instructions.md"), log);
+      break;
+    }
+    case "antigravity": {
+      const dest = join4(home, ".gemini", "config", "plugins", "state-ledger");
+      const bundle = bundlePath(opts);
+      for (const [rel, content] of Object.entries(antigravityPluginFiles())) write(join4(dest, rel), content, log);
+      mkdirSync3(join4(dest, "dist"), { recursive: true });
+      copyFileSync(bundle, join4(dest, "dist", "state-ledger.mjs"));
+      const skill = join4(opts.packageRoot ?? join4(dirname(bundle), ".."), "skills", "state-ledger", "SKILL.md");
+      if (existsSync3(skill)) write(join4(dest, "skills", "state-ledger", "SKILL.md"), readFileSync3(skill, "utf8"), log);
+      log.push(`installed plugin ${dest} (restart Antigravity to load it)`);
+      break;
+    }
     case "codex": {
       const toml = join4(home, ".codex", "config.toml");
       const cur = existsSync3(toml) ? readFileSync3(toml, "utf8") : "";
@@ -7780,8 +8023,7 @@ args = ["-y", "github:tlh-k/state-ledger", "serve"]
       } else {
         log.push(`${toml} already has state-ledger`);
       }
-      const agents = join4(p, "AGENTS.md");
-      write(agents, upsertBlock(existsSync3(agents) ? readFileSync3(agents, "utf8") : "", RULES_BLOCK), log);
+      writeRules(join4(p, "AGENTS.md"), log);
       break;
     }
   }
@@ -12044,7 +12286,7 @@ __export(util_exports, {
   hexToUint8Array: () => hexToUint8Array,
   hide: () => hide,
   installLazyProp: () => installLazyProp,
-  isObject: () => isObject,
+  isObject: () => isObject2,
   isPlainObject: () => isPlainObject,
   issue: () => issue,
   joinValues: () => joinValues,
@@ -12269,7 +12511,7 @@ function slugify(input2) {
 }
 var captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace : (..._args) => {
 };
-function isObject(data) {
+function isObject2(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data);
 }
 var allowsEval = /* @__PURE__ */ cached(() => {
@@ -12288,7 +12530,7 @@ var allowsEval = /* @__PURE__ */ cached(() => {
   }
 });
 function isPlainObject(o) {
-  if (isObject(o) === false)
+  if (isObject2(o) === false)
     return false;
   const ctor = o.constructor;
   if (ctor === void 0)
@@ -12296,7 +12538,7 @@ function isPlainObject(o) {
   if (typeof ctor !== "function")
     return true;
   const prot = ctor.prototype;
-  if (isObject(prot) === false)
+  if (isObject2(prot) === false)
     return false;
   if (Object.prototype.hasOwnProperty.call(prot, "isPrototypeOf") === false) {
     return false;
@@ -14982,7 +15224,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject2 = isObject;
+  const isObject3 = isObject2;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -14990,7 +15232,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -15126,7 +15368,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject2 = isObject;
+  const isObject3 = isObject2;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -15135,7 +15377,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -15343,7 +15585,7 @@ var $ZodDiscriminatedUnion = /* @__PURE__ */ $constructor("$ZodDiscriminatedUnio
   const disc = cached(() => discriminatorMap(def));
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
-    if (!isObject(input2)) {
+    if (!isObject2(input2)) {
       payload.issues.push({
         code: "invalid_type",
         expected: "object",
@@ -27067,13 +27309,13 @@ function initializeContext(params) {
     external: params?.external ?? void 0
   };
 }
-function handleUnrepresentable(schema, ctx, json2, params, message) {
+function handleUnrepresentable(schema, ctx, json3, params, message) {
   const result = typeof ctx.unrepresentable === "function" ? ctx.unrepresentable({ zodSchema: schema, path: params.path, message }) : ctx.unrepresentable;
   if (result === "any")
     return false;
   if (result === void 0 || result === "throw")
     throw new Error(message);
-  Object.assign(json2, result);
+  Object.assign(json3, result);
   return true;
 }
 function processSchema(schema, ctx, _params = { path: [], schemaPath: [] }) {
@@ -27309,12 +27551,12 @@ function foldObjects(members2) {
   }
   return folded;
 }
-function foldIntersection(json2) {
-  const allOf = json2.allOf;
+function foldIntersection(json3) {
+  const allOf = json3.allOf;
   if (!Array.isArray(allOf) || allOf.length < 2)
     return;
   for (const key of FOLDABLE_KEYS)
-    if (key in json2)
+    if (key in json3)
       return;
   const unions = allOf.filter((m) => UNION_KEYS.some((k) => Array.isArray(m[k])));
   let folded = null;
@@ -27333,8 +27575,8 @@ function foldIntersection(json2) {
   }
   if (!folded)
     return;
-  delete json2.allOf;
-  assignProps(json2, folded);
+  delete json3.allOf;
+  assignProps(json3, folded);
 }
 function finalize(ctx, schema) {
   const root = ctx.seen.get(schema);
@@ -27416,20 +27658,20 @@ function finalize(ctx, schema) {
     if (ctx.intersections.length) {
       const carriers = /* @__PURE__ */ new Map();
       for (const seen of ctx.seen.values()) {
-        for (const json2 of [seen.schema, seen.def]) {
-          const allOf = json2?.allOf;
+        for (const json3 of [seen.schema, seen.def]) {
+          const allOf = json3?.allOf;
           if (!Array.isArray(allOf))
             continue;
           const existing = carriers.get(allOf);
           if (existing)
-            existing.push(json2);
+            existing.push(json3);
           else
-            carriers.set(allOf, [json2]);
+            carriers.set(allOf, [json3]);
         }
       }
       for (const allOf of ctx.intersections) {
-        for (const json2 of carriers.get(allOf) ?? [])
-          foldIntersection(json2);
+        for (const json3 of carriers.get(allOf) ?? [])
+          foldIntersection(json3);
       }
     }
   }
@@ -27664,29 +27906,29 @@ var exactPatterns = /* @__PURE__ */ new Map([
 ]);
 var exactPattern = (p) => exactPatterns.get(p) ?? p;
 var stringProcessor = (schema, ctx, _json, _params) => {
-  const json2 = _json;
-  json2.type = "string";
+  const json3 = _json;
+  json3.type = "string";
   const { minimum, maximum, format, patterns, contentEncoding, laxFormat } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minLength = minimum;
+    json3.minLength = minimum;
   if (typeof maximum === "number")
-    json2.maxLength = maximum;
+    json3.maxLength = maximum;
   if (format) {
-    json2.format = formatMap[format] ?? format;
-    if (json2.format === "")
-      delete json2.format;
+    json3.format = formatMap[format] ?? format;
+    if (json3.format === "")
+      delete json3.format;
     if (format === "time" || laxFormat) {
-      delete json2.format;
+      delete json3.format;
     }
   }
   if (contentEncoding)
-    json2.contentEncoding = contentEncoding;
+    json3.contentEncoding = contentEncoding;
   if (patterns && patterns.size > 0) {
     const patternList = [...patterns].map(exactPattern);
     if (patternList.length === 1)
-      json2.pattern = patternList[0].source;
+      json3.pattern = patternList[0].source;
     else if (patternList.length > 1) {
-      json2.allOf = [
+      json3.allOf = [
         ...patternList.map((regex) => ({
           ...ctx.target === "draft-07" || ctx.target === "draft-04" || ctx.target === "openapi-3.0" ? { type: "string" } : {},
           pattern: regex.source
@@ -27696,31 +27938,31 @@ var stringProcessor = (schema, ctx, _json, _params) => {
   }
 };
 var numberProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const { minimum, maximum, multipleOf, exclusiveMaximum, exclusiveMinimum, isInt } = aggregateChecks(schema);
-  json2.type = isInt ? "integer" : "number";
+  json3.type = isInt ? "integer" : "number";
   const exMin = typeof exclusiveMinimum === "number" && exclusiveMinimum >= (minimum ?? Number.NEGATIVE_INFINITY);
   const exMax = typeof exclusiveMaximum === "number" && exclusiveMaximum <= (maximum ?? Number.POSITIVE_INFINITY);
   const legacy = ctx.target === "draft-04" || ctx.target === "openapi-3.0";
   if (exMin) {
     if (legacy) {
-      json2.minimum = exclusiveMinimum;
-      json2.exclusiveMinimum = true;
+      json3.minimum = exclusiveMinimum;
+      json3.exclusiveMinimum = true;
     } else {
-      json2.exclusiveMinimum = exclusiveMinimum;
+      json3.exclusiveMinimum = exclusiveMinimum;
     }
   } else if (typeof minimum === "number") {
-    json2.minimum = minimum;
+    json3.minimum = minimum;
   }
   if (exMax) {
     if (legacy) {
-      json2.maximum = exclusiveMaximum;
-      json2.exclusiveMaximum = true;
+      json3.maximum = exclusiveMaximum;
+      json3.exclusiveMaximum = true;
     } else {
-      json2.exclusiveMaximum = exclusiveMaximum;
+      json3.exclusiveMaximum = exclusiveMaximum;
     }
   } else if (typeof maximum === "number") {
-    json2.maximum = maximum;
+    json3.maximum = maximum;
   }
   if (multipleOf) {
     const divisors = /* @__PURE__ */ new Set();
@@ -27728,75 +27970,75 @@ var numberProcessor = (schema, ctx, _json, params) => {
       if (Number.isFinite(divisor) && divisor !== 0)
         divisors.add(Math.abs(divisor));
       else
-        handleUnrepresentable(schema, ctx, json2, params, `A multipleOf divisor of ${divisor} cannot be represented in JSON Schema`);
+        handleUnrepresentable(schema, ctx, json3, params, `A multipleOf divisor of ${divisor} cannot be represented in JSON Schema`);
     }
     const [first, ...rest] = divisors;
     if (first !== void 0)
-      json2.multipleOf = first;
+      json3.multipleOf = first;
     if (rest.length)
-      json2.allOf = [...json2.allOf ?? [], ...rest.map((m) => ({ multipleOf: m }))];
+      json3.allOf = [...json3.allOf ?? [], ...rest.map((m) => ({ multipleOf: m }))];
   }
 };
-var booleanProcessor = (_schema, _ctx, json2, _params) => {
-  json2.type = "boolean";
+var booleanProcessor = (_schema, _ctx, json3, _params) => {
+  json3.type = "boolean";
 };
-var bigintProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "BigInt cannot be represented in JSON Schema");
+var bigintProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "BigInt cannot be represented in JSON Schema");
 };
-var symbolProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Symbols cannot be represented in JSON Schema");
+var symbolProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Symbols cannot be represented in JSON Schema");
 };
-var nullProcessor = (_schema, ctx, json2, _params) => {
+var nullProcessor = (_schema, ctx, json3, _params) => {
   if (ctx.target === "openapi-3.0") {
-    json2.type = "string";
-    json2.nullable = true;
-    json2.enum = [null];
+    json3.type = "string";
+    json3.nullable = true;
+    json3.enum = [null];
   } else {
-    json2.type = "null";
+    json3.type = "null";
   }
 };
-var undefinedProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Undefined cannot be represented in JSON Schema");
+var undefinedProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Undefined cannot be represented in JSON Schema");
 };
-var voidProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Void cannot be represented in JSON Schema");
+var voidProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Void cannot be represented in JSON Schema");
 };
-var neverProcessor = (_schema, _ctx, json2, _params) => {
-  json2.not = {};
+var neverProcessor = (_schema, _ctx, json3, _params) => {
+  json3.not = {};
 };
 var anyProcessor = (_schema, _ctx, _json, _params) => {
 };
 var unknownProcessor = (_schema, _ctx, _json, _params) => {
 };
-var dateProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Date cannot be represented in JSON Schema");
+var dateProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Date cannot be represented in JSON Schema");
 };
-var enumProcessor = (schema, _ctx, json2, _params) => {
+var enumProcessor = (schema, _ctx, json3, _params) => {
   const def = schema._zod.def;
   const values = getEnumValues(def.entries);
   if (values.length === 0) {
-    json2.not = {};
+    json3.not = {};
     return;
   }
   if (values.every((v) => typeof v === "number"))
-    json2.type = "number";
+    json3.type = "number";
   if (values.every((v) => typeof v === "string"))
-    json2.type = "string";
-  json2.enum = values;
+    json3.type = "string";
+  json3.enum = values;
 };
-var literalProcessor = (schema, ctx, json2, params) => {
+var literalProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   if (def.values.length === 0) {
-    json2.not = {};
+    json3.not = {};
     return;
   }
   const vals = [];
   for (const val of def.values) {
     if (val === void 0) {
-      if (handleUnrepresentable(schema, ctx, json2, params, "Literal `undefined` cannot be represented in JSON Schema"))
+      if (handleUnrepresentable(schema, ctx, json3, params, "Literal `undefined` cannot be represented in JSON Schema"))
         return;
     } else if (typeof val === "bigint") {
-      if (handleUnrepresentable(schema, ctx, json2, params, "BigInt literals cannot be represented in JSON Schema"))
+      if (handleUnrepresentable(schema, ctx, json3, params, "BigInt literals cannot be represented in JSON Schema"))
         return;
       vals.push(Number(val));
     } else {
@@ -27806,37 +28048,37 @@ var literalProcessor = (schema, ctx, json2, params) => {
   if (vals.length === 0) {
   } else if (vals.length === 1) {
     const val = vals[0];
-    json2.type = val === null ? "null" : typeof val;
+    json3.type = val === null ? "null" : typeof val;
     if (ctx.target === "draft-04" || ctx.target === "openapi-3.0") {
-      json2.enum = [val];
+      json3.enum = [val];
     } else {
-      json2.const = val;
+      json3.const = val;
     }
   } else {
     if (vals.every((v) => typeof v === "number"))
-      json2.type = "number";
+      json3.type = "number";
     if (vals.every((v) => typeof v === "string"))
-      json2.type = "string";
+      json3.type = "string";
     if (vals.every((v) => typeof v === "boolean"))
-      json2.type = "boolean";
+      json3.type = "boolean";
     if (vals.every((v) => v === null))
-      json2.type = "null";
-    json2.enum = vals;
+      json3.type = "null";
+    json3.enum = vals;
   }
 };
-var nanProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "NaN cannot be represented in JSON Schema");
+var nanProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "NaN cannot be represented in JSON Schema");
 };
-var templateLiteralProcessor = (schema, _ctx, json2, _params) => {
-  const _json = json2;
+var templateLiteralProcessor = (schema, _ctx, json3, _params) => {
+  const _json = json3;
   const pattern = schema._zod.pattern;
   if (!pattern)
     throw new Error("Pattern not found in template literal");
   _json.type = "string";
   _json.pattern = pattern.source;
 };
-var fileProcessor = (schema, _ctx, json2, _params) => {
-  const _json = json2;
+var fileProcessor = (schema, _ctx, json3, _params) => {
+  const _json = json3;
   _json.type = "string";
   _json.format = "binary";
   _json.contentEncoding = "binary";
@@ -27854,34 +28096,34 @@ var fileProcessor = (schema, _ctx, json2, _params) => {
   else
     _json.anyOf = mime.map((m) => ({ contentMediaType: m }));
 };
-var successProcessor = (_schema, _ctx, json2, _params) => {
-  json2.type = "boolean";
+var successProcessor = (_schema, _ctx, json3, _params) => {
+  json3.type = "boolean";
 };
-var customProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Custom types cannot be represented in JSON Schema");
+var customProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Custom types cannot be represented in JSON Schema");
 };
-var functionProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Function types cannot be represented in JSON Schema");
+var functionProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Function types cannot be represented in JSON Schema");
 };
-var transformProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Transforms cannot be represented in JSON Schema");
+var transformProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Transforms cannot be represented in JSON Schema");
 };
-var mapProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Map cannot be represented in JSON Schema");
+var mapProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Map cannot be represented in JSON Schema");
 };
-var setProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Set cannot be represented in JSON Schema");
+var setProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Set cannot be represented in JSON Schema");
 };
 var arrayProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
   const { minimum, maximum } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minItems = minimum;
+    json3.minItems = minimum;
   if (typeof maximum === "number")
-    json2.maxItems = maximum;
-  json2.type = "array";
-  json2.items = processSchema(def.element, ctx, {
+    json3.maxItems = maximum;
+  json3.type = "array";
+  json3.items = processSchema(def.element, ctx, {
     ...params,
     path: [...params.path, "items"]
   });
@@ -27897,17 +28139,17 @@ function inputOptin(schema) {
   return schema._zod.optin;
 }
 var objectProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
   const shape = def.shape;
   const symbolKeys = Object.getOwnPropertySymbols(shape);
-  if (symbolKeys.length && handleUnrepresentable(schema, ctx, json2, params, "Symbol keys cannot be represented in JSON Schema")) {
+  if (symbolKeys.length && handleUnrepresentable(schema, ctx, json3, params, "Symbol keys cannot be represented in JSON Schema")) {
     return;
   }
-  json2.type = "object";
-  json2.properties = {};
+  json3.type = "object";
+  json3.properties = {};
   for (const key in shape) {
-    assignProp(json2.properties, key, processSchema(shape[key], ctx, {
+    assignProp(json3.properties, key, processSchema(shape[key], ctx, {
       ...params,
       path: [...params.path, "properties", key]
     }));
@@ -27920,21 +28162,21 @@ var objectProcessor = (schema, ctx, _json, params) => {
     }
   }
   if (requiredKeys.length > 0) {
-    json2.required = requiredKeys;
+    json3.required = requiredKeys;
   }
   if (def.catchall?._zod.def.type === "never") {
-    json2.additionalProperties = false;
+    json3.additionalProperties = false;
   } else if (!def.catchall) {
     if (ctx.io === "output")
-      json2.additionalProperties = false;
+      json3.additionalProperties = false;
   } else if (def.catchall) {
-    json2.additionalProperties = processSchema(def.catchall, ctx, {
+    json3.additionalProperties = processSchema(def.catchall, ctx, {
       ...params,
       path: [...params.path, "additionalProperties"]
     });
   }
 };
-var unionProcessor = (schema, ctx, json2, params) => {
+var unionProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const isExclusive = def.inclusive === false;
   const options = def.options.map((x, i) => processSchema(x, ctx, {
@@ -27942,12 +28184,12 @@ var unionProcessor = (schema, ctx, json2, params) => {
     path: [...params.path, isExclusive ? "oneOf" : "anyOf", i]
   }));
   if (isExclusive) {
-    json2.oneOf = options;
+    json3.oneOf = options;
   } else {
-    json2.anyOf = options;
+    json3.anyOf = options;
   }
 };
-var intersectionProcessor = (schema, ctx, json2, params) => {
+var intersectionProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const a = processSchema(def.left, ctx, {
     ...params,
@@ -27962,13 +28204,13 @@ var intersectionProcessor = (schema, ctx, json2, params) => {
     ...isSimpleIntersection(a) ? a.allOf : [a],
     ...isSimpleIntersection(b) ? b.allOf : [b]
   ];
-  json2.allOf = allOf;
+  json3.allOf = allOf;
   ctx.intersections.push(allOf);
 };
 var tupleProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
-  json2.type = "array";
+  json3.type = "array";
   const prefixPath = ctx.target === "draft-2020-12" ? "prefixItems" : "items";
   const restPath = ctx.target === "draft-2020-12" ? "items" : ctx.target === "openapi-3.0" ? "items" : "additionalItems";
   const prefixItems = def.items.map((x, i) => processSchema(x, ctx, {
@@ -27990,70 +28232,70 @@ var tupleProcessor = (schema, ctx, _json, params) => {
   const maxItems = def.items.length;
   const isClosed = !def.rest;
   if (ctx.target === "draft-2020-12") {
-    json2.prefixItems = prefixItems;
+    json3.prefixItems = prefixItems;
     if (isClosed) {
-      json2.items = false;
+      json3.items = false;
     } else if (rest) {
-      json2.items = rest;
+      json3.items = rest;
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   } else if (ctx.target === "openapi-3.0") {
-    json2.items = {
+    json3.items = {
       anyOf: prefixItems
     };
     if (rest) {
-      json2.items.anyOf.push(rest);
+      json3.items.anyOf.push(rest);
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   } else {
-    json2.items = prefixItems;
+    json3.items = prefixItems;
     if (isClosed) {
-      json2.additionalItems = false;
+      json3.additionalItems = false;
     } else if (rest) {
-      json2.additionalItems = rest;
+      json3.additionalItems = rest;
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   }
   const { minimum, maximum } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minItems = minimum;
+    json3.minItems = minimum;
   if (typeof maximum === "number")
-    json2.maxItems = maximum;
+    json3.maxItems = maximum;
 };
-function stringifyKeyNames(bySchema, json2, visited) {
-  if (json2.$ref) {
-    if (visited.has(json2))
-      return json2;
-    visited.add(json2);
-    const def = bySchema.get(json2)?.def;
+function stringifyKeyNames(bySchema, json3, visited) {
+  if (json3.$ref) {
+    if (visited.has(json3))
+      return json3;
+    visited.add(json3);
+    const def = bySchema.get(json3)?.def;
     if (!def)
-      return json2;
+      return json3;
     const inlined = stringifyKeyNames(bySchema, def, visited);
-    return inlined === def ? json2 : inlined;
+    return inlined === def ? json3 : inlined;
   }
   for (const keyword of ["anyOf", "oneOf"]) {
-    const branches = json2[keyword];
+    const branches = json3[keyword];
     if (!Array.isArray(branches))
       continue;
     const mapped = branches.map((branch) => stringifyKeyNames(bySchema, branch, visited));
     if (mapped.some((branch, i) => branch !== branches[i]))
-      json2 = { ...json2, [keyword]: mapped };
+      json3 = { ...json3, [keyword]: mapped };
   }
-  const types = Array.isArray(json2.type) ? json2.type : [json2.type];
+  const types = Array.isArray(json3.type) ? json3.type : [json3.type];
   const numericType = !types.includes("string") && types.some((t) => t === "number" || t === "integer");
-  const values = json2.enum ?? (json2.const !== void 0 ? [json2.const] : void 0);
+  const values = json3.enum ?? (json3.const !== void 0 ? [json3.const] : void 0);
   if (!numericType && !values?.some((v) => typeof v === "number"))
-    return json2;
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id, ...rest } = json2;
+    return json3;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id, ...rest } = json3;
   if (rest.enum)
     rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
   else if (typeof rest.const === "number")
@@ -28093,9 +28335,9 @@ function rewriteKeyNames(ctx) {
   }
 }
 var recordProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
-  json2.type = "object";
+  json3.type = "object";
   const keyType = def.keyType;
   const patterns = aggregateChecks(keyType).patterns;
   if (def.mode === "loose" && patterns && patterns.size > 0) {
@@ -28103,13 +28345,13 @@ var recordProcessor = (schema, ctx, _json, params) => {
       ...params,
       path: [...params.path, "patternProperties", "*"]
     });
-    json2.patternProperties = {};
+    json3.patternProperties = {};
     for (const pattern of patterns) {
-      assignProp(json2.patternProperties, exactPattern(pattern).source, valueSchema);
+      assignProp(json3.patternProperties, exactPattern(pattern).source, valueSchema);
     }
   } else {
     if (ctx.target === "draft-07" || ctx.target === "draft-2020-12") {
-      json2.propertyNames = processSchema(def.keyType, ctx, {
+      json3.propertyNames = processSchema(def.keyType, ctx, {
         ...params,
         path: [...params.path, "propertyNames"]
       });
@@ -28121,7 +28363,7 @@ var recordProcessor = (schema, ctx, _json, params) => {
       }
       pending.push(schema);
     }
-    json2.additionalProperties = processSchema(def.valueType, ctx, {
+    json3.additionalProperties = processSchema(def.valueType, ctx, {
       ...params,
       path: [...params.path, "additionalProperties"]
     });
@@ -28131,19 +28373,19 @@ var recordProcessor = (schema, ctx, _json, params) => {
   if (keyValues && !def.partial && !omittableOnInput) {
     const validKeyValues = [...keyValues].filter((v) => typeof v === "string" || typeof v === "number");
     if (validKeyValues.length > 0) {
-      json2.required = validKeyValues.map(String);
+      json3.required = validKeyValues.map(String);
     }
   }
 };
-var nullableProcessor = (schema, ctx, json2, params) => {
+var nullableProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const inner = processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   if (ctx.target === "openapi-3.0") {
     seen.ref = def.innerType;
-    json2.nullable = true;
+    json3.nullable = true;
   } else {
-    json2.anyOf = [inner, { type: "null" }];
+    json3.anyOf = [inner, { type: "null" }];
   }
 };
 var nonoptionalProcessor = (schema, ctx, _json, params) => {
@@ -28153,7 +28395,7 @@ var nonoptionalProcessor = (schema, ctx, _json, params) => {
   seen.ref = def.innerType;
 };
 var UNREPRESENTABLE_DEFAULT = /* @__PURE__ */ Symbol();
-function serializeDefaultValue(value, schema, ctx, json2, params) {
+function serializeDefaultValue(value, schema, ctx, json3, params) {
   let unrepresentable = false;
   const serialized = JSON.stringify(value, (_, val) => {
     if (typeof val !== "bigint")
@@ -28163,30 +28405,30 @@ function serializeDefaultValue(value, schema, ctx, json2, params) {
   });
   if (!unrepresentable)
     return JSON.parse(serialized);
-  handleUnrepresentable(schema, ctx, json2, params, "BigInt defaults cannot be represented in JSON Schema");
+  handleUnrepresentable(schema, ctx, json3, params, "BigInt defaults cannot be represented in JSON Schema");
   return UNREPRESENTABLE_DEFAULT;
 }
-var defaultProcessor = (schema, ctx, json2, params) => {
+var defaultProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
-  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json2, params);
+  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json3, params);
   if (value !== UNREPRESENTABLE_DEFAULT)
-    json2.default = value;
+    json3.default = value;
 };
-var prefaultProcessor = (schema, ctx, json2, params) => {
+var prefaultProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
   if (ctx.io !== "input")
     return;
-  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json2, params);
+  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json3, params);
   if (value !== UNREPRESENTABLE_DEFAULT)
-    json2._prefault = value;
+    json3._prefault = value;
 };
-var catchProcessor = (schema, ctx, json2, params) => {
+var catchProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
@@ -28195,10 +28437,10 @@ var catchProcessor = (schema, ctx, json2, params) => {
   try {
     catchValue = def.catchValue(void 0);
   } catch {
-    handleUnrepresentable(schema, ctx, json2, params, "Dynamic catch values are not supported in JSON Schema");
+    handleUnrepresentable(schema, ctx, json3, params, "Dynamic catch values are not supported in JSON Schema");
     return;
   }
-  json2.default = catchValue;
+  json3.default = catchValue;
 };
 var pipeProcessor = (schema, ctx, _json, params) => {
   const def = schema._zod.def;
@@ -28208,12 +28450,12 @@ var pipeProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = innerType;
 };
-var readonlyProcessor = (schema, ctx, json2, params) => {
+var readonlyProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
-  json2.readOnly = true;
+  json3.readOnly = true;
 };
 var promiseProcessor = (schema, ctx, _json, params) => {
   const def = schema._zod.def;
@@ -28929,7 +29171,7 @@ __export(external_exports, {
   ipv4: () => ipv42,
   ipv6: () => ipv62,
   iso: () => iso_exports2,
-  json: () => json,
+  json: () => json2,
   jwt: () => jwt,
   keyof: () => keyof,
   ksuid: () => ksuid2,
@@ -29158,7 +29400,7 @@ __export(schemas_exports2, {
   invertCodec: () => invertCodec,
   ipv4: () => ipv42,
   ipv6: () => ipv62,
-  json: () => json,
+  json: () => json2,
   jwt: () => jwt,
   keyof: () => keyof,
   ksuid: () => ksuid2,
@@ -29499,7 +29741,7 @@ var _ZodString = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodString.init(inst, def);
     ZodType2.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => stringProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => stringProcessor(inst, ctx, json3, params);
   },
   /* @__PURE__ */ util_exports.derived({
     format: (inst) => aggregateChecks(inst).format ?? null,
@@ -29858,7 +30100,7 @@ var ZodNumber2 = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodNumber.init(inst, def);
     ZodType2.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => numberProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => numberProcessor(inst, ctx, json3, params);
     inst.isFinite = true;
   },
   /* @__PURE__ */ util_exports.derived({
@@ -29948,7 +30190,7 @@ function uint32(params) {
 var ZodBoolean2 = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
   $ZodBoolean.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => booleanProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => booleanProcessor(inst, ctx, json3, params);
 });
 function boolean2(params) {
   return _boolean(ZodBoolean2, params);
@@ -29958,7 +30200,7 @@ var ZodBigInt2 = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodBigInt.init(inst, def);
     ZodType2.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => bigintProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => bigintProcessor(inst, ctx, json3, params);
   },
   /* @__PURE__ */ util_exports.derived({
     minValue: (inst) => aggregateChecks(inst).minimum ?? null,
@@ -30016,7 +30258,7 @@ function uint64(params) {
 var ZodSymbol2 = /* @__PURE__ */ $constructor("ZodSymbol", (inst, def) => {
   $ZodSymbol.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => symbolProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => symbolProcessor(inst, ctx, json3, params);
 });
 function symbol(params) {
   return _symbol(ZodSymbol2, params);
@@ -30024,7 +30266,7 @@ function symbol(params) {
 var ZodUndefined2 = /* @__PURE__ */ $constructor("ZodUndefined", (inst, def) => {
   $ZodUndefined.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => undefinedProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => undefinedProcessor(inst, ctx, json3, params);
 });
 function _undefined3(params) {
   return _undefined2(ZodUndefined2, params);
@@ -30032,7 +30274,7 @@ function _undefined3(params) {
 var ZodNull2 = /* @__PURE__ */ $constructor("ZodNull", (inst, def) => {
   $ZodNull.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nullProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nullProcessor(inst, ctx, json3, params);
 });
 function _null3(params) {
   return _null2(ZodNull2, params);
@@ -30040,7 +30282,7 @@ function _null3(params) {
 var ZodAny2 = /* @__PURE__ */ $constructor("ZodAny", (inst, def) => {
   $ZodAny.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => anyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => anyProcessor(inst, ctx, json3, params);
 });
 function any() {
   return _any(ZodAny2);
@@ -30048,7 +30290,7 @@ function any() {
 var ZodUnknown2 = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unknownProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unknownProcessor(inst, ctx, json3, params);
 });
 function unknown() {
   return _unknown(ZodUnknown2);
@@ -30056,7 +30298,7 @@ function unknown() {
 var ZodNever2 = /* @__PURE__ */ $constructor("ZodNever", (inst, def) => {
   $ZodNever.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => neverProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => neverProcessor(inst, ctx, json3, params);
 });
 function never(params) {
   return _never(ZodNever2, params);
@@ -30064,7 +30306,7 @@ function never(params) {
 var ZodVoid2 = /* @__PURE__ */ $constructor("ZodVoid", (inst, def) => {
   $ZodVoid.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => voidProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => voidProcessor(inst, ctx, json3, params);
 });
 function _void2(params) {
   return _void(ZodVoid2, params);
@@ -30074,7 +30316,7 @@ var ZodDate2 = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodDate.init(inst, def);
     ZodType2.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => dateProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => dateProcessor(inst, ctx, json3, params);
     inst.min = (value, params) => inst.check(_gte(value, params));
     inst.max = (value, params) => inst.check(_lte(value, params));
   },
@@ -30096,7 +30338,7 @@ var ZodArray2 = /* @__PURE__ */ $constructor("ZodArray", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodArray.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => arrayProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => arrayProcessor(inst, ctx, json3, params);
   inst.element = def.element;
 }, {
   min(n, params) {
@@ -30126,7 +30368,7 @@ var ZodObject2 = /* @__PURE__ */ $constructor("ZodObject", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodObjectJIT.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => objectProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => objectProcessor(inst, ctx, json3, params);
   util_exports.installLazyProp(inst, "shape", (self) => self._zod.def.shape, false);
 }, {
   keyof() {
@@ -30199,7 +30441,7 @@ function looseObject(shape, params) {
 var ZodUnion2 = /* @__PURE__ */ $constructor("ZodUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unionProcessor(inst, ctx, json3, params);
   inst.options = def.options;
 });
 function union(options, params) {
@@ -30212,7 +30454,7 @@ function union(options, params) {
 var ZodXor = /* @__PURE__ */ $constructor("ZodXor", (inst, def) => {
   ZodUnion2.init(inst, def);
   $ZodXor.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unionProcessor(inst, ctx, json3, params);
   inst.options = def.options;
 });
 function xor(options, params) {
@@ -30238,7 +30480,7 @@ function discriminatedUnion(discriminator, options, params) {
 var ZodIntersection2 = /* @__PURE__ */ $constructor("ZodIntersection", (inst, def) => {
   $ZodIntersection.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => intersectionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => intersectionProcessor(inst, ctx, json3, params);
 });
 function intersection(left, right) {
   return new ZodIntersection2({
@@ -30251,7 +30493,7 @@ var ZodTuple2 = /* @__PURE__ */ $constructor("ZodTuple", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodTuple.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => tupleProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => tupleProcessor(inst, ctx, json3, params);
 }, {
   rest(rest) {
     return this.clone({
@@ -30284,7 +30526,7 @@ var ZodRecord2 = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodRecord.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => recordProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => recordProcessor(inst, ctx, json3, params);
   inst.keyType = def.keyType;
   inst.valueType = def.valueType;
 });
@@ -30326,7 +30568,7 @@ var ZodMap2 = /* @__PURE__ */ $constructor("ZodMap", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodMap.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => mapProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => mapProcessor(inst, ctx, json3, params);
   inst.keyType = def.keyType;
   inst.valueType = def.valueType;
   inst.min = (...args) => inst.check(_minSize(...args));
@@ -30346,7 +30588,7 @@ var ZodSet2 = /* @__PURE__ */ $constructor("ZodSet", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodSet.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => setProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => setProcessor(inst, ctx, json3, params);
   inst.min = (...args) => inst.check(_minSize(...args));
   inst.nonempty = (params) => inst.check(_minSize(1, params));
   inst.max = (...args) => inst.check(_maxSize(...args));
@@ -30362,7 +30604,7 @@ function set(valueType, params) {
 var ZodEnum2 = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
   $ZodEnum.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => enumProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => enumProcessor(inst, ctx, json3, params);
   inst.enum = def.entries;
   inst.options = [...inst._zod.values];
   const keys = new Set(Object.keys(def.entries));
@@ -30415,7 +30657,7 @@ function nativeEnum(entries, params) {
 var ZodLiteral2 = /* @__PURE__ */ $constructor("ZodLiteral", (inst, def) => {
   $ZodLiteral.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => literalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => literalProcessor(inst, ctx, json3, params);
   inst.values = new Set(def.values);
   Object.defineProperty(inst, "value", {
     get() {
@@ -30436,7 +30678,7 @@ function literal(value, params) {
 var ZodFile = /* @__PURE__ */ $constructor("ZodFile", (inst, def) => {
   $ZodFile.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => fileProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => fileProcessor(inst, ctx, json3, params);
   inst.min = (size, params) => inst.check(_minSize(size, params));
   inst.max = (size, params) => inst.check(_maxSize(size, params));
   inst.mime = (types, params) => inst.check(_mime(Array.isArray(types) ? types : [types], params));
@@ -30448,7 +30690,7 @@ var ZodTransform = /* @__PURE__ */ $constructor("ZodTransform", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodTransform.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => transformProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => transformProcessor(inst, ctx, json3, params);
   inst._zod.parse = (payload, _ctx) => {
     if (_ctx.direction === "backward") {
       throw new $ZodEncodeError(inst.constructor.name);
@@ -30487,7 +30729,7 @@ function transform(fn) {
 var ZodOptional2 = /* @__PURE__ */ $constructor("ZodOptional", (inst, def) => {
   $ZodOptional.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => optionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => optionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function optional(innerType) {
@@ -30499,7 +30741,7 @@ function optional(innerType) {
 var ZodExactOptional = /* @__PURE__ */ $constructor("ZodExactOptional", (inst, def) => {
   $ZodExactOptional.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => optionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => optionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function exactOptional(innerType) {
@@ -30511,7 +30753,7 @@ function exactOptional(innerType) {
 var ZodNullable2 = /* @__PURE__ */ $constructor("ZodNullable", (inst, def) => {
   $ZodNullable.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nullableProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nullableProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function nullable(innerType) {
@@ -30526,7 +30768,7 @@ function nullish2(innerType) {
 var ZodDefault2 = /* @__PURE__ */ $constructor("ZodDefault", (inst, def) => {
   $ZodDefault.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => defaultProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => defaultProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
   inst.removeDefault = inst.unwrap;
 });
@@ -30542,7 +30784,7 @@ function _default2(innerType, defaultValue) {
 var ZodPrefault = /* @__PURE__ */ $constructor("ZodPrefault", (inst, def) => {
   $ZodPrefault.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => prefaultProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => prefaultProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function prefault(innerType, defaultValue) {
@@ -30557,7 +30799,7 @@ function prefault(innerType, defaultValue) {
 var ZodNonOptional = /* @__PURE__ */ $constructor("ZodNonOptional", (inst, def) => {
   $ZodNonOptional.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nonoptionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nonoptionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function nonoptional(innerType, params) {
@@ -30570,7 +30812,7 @@ function nonoptional(innerType, params) {
 var ZodSuccess = /* @__PURE__ */ $constructor("ZodSuccess", (inst, def) => {
   $ZodSuccess.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => successProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => successProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function success(innerType) {
@@ -30582,7 +30824,7 @@ function success(innerType) {
 var ZodCatch2 = /* @__PURE__ */ $constructor("ZodCatch", (inst, def) => {
   $ZodCatch.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => catchProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => catchProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
   inst.removeCatch = inst.unwrap;
 });
@@ -30596,7 +30838,7 @@ function _catch2(innerType, catchValue) {
 var ZodNaN2 = /* @__PURE__ */ $constructor("ZodNaN", (inst, def) => {
   $ZodNaN.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nanProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nanProcessor(inst, ctx, json3, params);
 });
 function nan(params) {
   return _nan(ZodNaN2, params);
@@ -30604,7 +30846,7 @@ function nan(params) {
 var ZodPipe = /* @__PURE__ */ $constructor("ZodPipe", (inst, def) => {
   $ZodPipe.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => pipeProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => pipeProcessor(inst, ctx, json3, params);
   inst.in = def.in;
   inst.out = def.out;
 });
@@ -30646,7 +30888,7 @@ var ZodPreprocess = /* @__PURE__ */ $constructor("ZodPreprocess", (inst, def) =>
 var ZodReadonly2 = /* @__PURE__ */ $constructor("ZodReadonly", (inst, def) => {
   $ZodReadonly.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => readonlyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => readonlyProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function readonly(innerType) {
@@ -30658,7 +30900,7 @@ function readonly(innerType) {
 var ZodTemplateLiteral = /* @__PURE__ */ $constructor("ZodTemplateLiteral", (inst, def) => {
   $ZodTemplateLiteral.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => templateLiteralProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => templateLiteralProcessor(inst, ctx, json3, params);
 });
 function templateLiteral(parts, params) {
   return new ZodTemplateLiteral({
@@ -30670,7 +30912,7 @@ function templateLiteral(parts, params) {
 var ZodLazy2 = /* @__PURE__ */ $constructor("ZodLazy", (inst, def) => {
   $ZodLazy.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => lazyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => lazyProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.getter();
 });
 function lazy(getter) {
@@ -30682,7 +30924,7 @@ function lazy(getter) {
 var ZodPromise2 = /* @__PURE__ */ $constructor("ZodPromise", (inst, def) => {
   $ZodPromise.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => promiseProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => promiseProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function promise(innerType) {
@@ -30694,7 +30936,7 @@ function promise(innerType) {
 var ZodFunction2 = /* @__PURE__ */ $constructor("ZodFunction", (inst, def) => {
   $ZodFunction.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => functionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => functionProcessor(inst, ctx, json3, params);
 });
 function _function(params) {
   return new ZodFunction2({
@@ -30706,7 +30948,7 @@ function _function(params) {
 var ZodCustom = /* @__PURE__ */ $constructor("ZodCustom", (inst, def) => {
   $ZodCustom.init(inst, def);
   ZodType2.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => customProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => customProcessor(inst, ctx, json3, params);
 });
 function check(fn) {
   const ch = new $ZodCheck({
@@ -30761,7 +31003,7 @@ var stringbool = (...args) => _stringbool({
   Boolean: ZodBoolean2,
   String: ZodString2
 }, ...args);
-function json(params) {
+function json2(params) {
   const jsonSchema = lazy(() => {
     return union([string2(params), number2(), boolean2(), _null3(), array(jsonSchema), record(string2(), jsonSchema)]);
   });
@@ -37177,8 +37419,8 @@ var StdioServerTransport = class {
   }
   send(message) {
     return new Promise((resolve) => {
-      const json2 = serializeMessage(message);
-      if (this._stdout.write(json2)) {
+      const json3 = serializeMessage(message);
+      if (this._stdout.write(json3)) {
         resolve();
       } else {
         this._stdout.once("drain", resolve);
@@ -37186,6 +37428,10 @@ var StdioServerTransport = class {
     });
   }
 };
+
+// src/server.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/tools.ts
 var TOOL_DESCRIPTIONS = {
@@ -37223,15 +37469,33 @@ function callTool(name, args, cwd, env = process.env, opts = {}) {
   }
 }
 
-// src/version.ts
-var VERSION = "0.3.1";
-
 // src/server.ts
+init_version();
+function isGitWorktree(dir) {
+  try {
+    execFileSync2("git", ["rev-parse", "--show-toplevel"], { cwd: dir, stdio: "ignore", timeout: 2e3 });
+    return true;
+  } catch {
+    return false;
+  }
+}
 async function serve() {
   const server = new McpServer({ name: "state-ledger", version: VERSION });
-  const cwd = process.cwd();
-  const respond = (name, args) => {
-    const r = callTool(name, args, cwd);
+  let workspace;
+  const resolveWorkspace = async () => {
+    const cwd = process.cwd();
+    if (process.env.STATE_LEDGER_ROOT || isGitWorktree(cwd) || !server.server.getClientCapabilities()?.roots) return cwd;
+    try {
+      const { roots } = await server.server.listRoots();
+      const first = roots.find((r) => r.uri.startsWith("file://"));
+      return first ? fileURLToPath2(first.uri) : process.cwd();
+    } catch {
+      return process.cwd();
+    }
+  };
+  const respond = async (name, args) => {
+    workspace ??= resolveWorkspace();
+    const r = callTool(name, args, await workspace);
     return { content: [{ type: "text", text: r.text }], isError: r.isError };
   };
   server.registerTool(
@@ -37261,15 +37525,21 @@ async function serve() {
     { description: TOOL_DESCRIPTIONS.ledger_prepare_handoff, inputSchema: {}, annotations: { readOnlyHint: false } },
     async () => respond("ledger_prepare_handoff", {})
   );
+  server.server.setNotificationHandler(RootsListChangedNotificationSchema, async () => {
+    workspace = void 0;
+  });
   await server.connect(new StdioServerTransport());
 }
 
 // src/cli.ts
+init_version();
 var USAGE = `state-ledger ${VERSION}
 Usage:
   state-ledger serve                         Run the stdio MCP server
-  state-ledger hook <session-start|pre-compact|post-tool-use>
-                                             Claude Code hook handler (reads JSON on stdin)
+  state-ledger hook <event> [--client claude|gemini|copilot|antigravity]
+                                             Hook handler (reads JSON on stdin). Events:
+                                             session-start, pre-compact, post-tool-use,
+                                             before-agent (gemini), pre-invocation (antigravity)
   state-ledger init --client <${CLIENTS.join("|")}> [--dir <project>]
   state-ledger show                          Print the ledger block for this directory
   state-ledger reset                         Archive every record for this branch`;
@@ -37285,12 +37555,19 @@ async function main(argv) {
       return -1;
     // keep running
     case "hook": {
+      const flag = arg(argv, "--client");
+      const client = HOOK_CLIENTS.includes(flag) ? flag : "claude";
+      const silent = PROTOCOLS[client].empty ? PROTOCOLS[client].empty + "\n" : "";
       try {
         const input2 = JSON.parse(readFileSync4(0, "utf8"));
-        if (!input2 || typeof input2 !== "object") return 0;
-        const out = runHook(sub, input2);
-        if (out) process.stdout.write(out + "\n");
+        if (!input2 || typeof input2 !== "object") {
+          process.stdout.write(silent);
+          return 0;
+        }
+        const out = runHook(sub, input2, process.env, { client });
+        process.stdout.write(out ? out + "\n" : silent);
       } catch {
+        process.stdout.write(silent);
       }
       return 0;
     }
@@ -37301,6 +37578,17 @@ async function main(argv) {
         return 2;
       }
       for (const line of init({ client, projectDir: arg(argv, "--dir") ?? process.cwd() })) console.log(line);
+      return 0;
+    }
+    case "write-antigravity-plugin": {
+      const { antigravityPluginFiles: antigravityPluginFiles2 } = await Promise.resolve().then(() => (init_antigravity(), antigravity_exports));
+      const { mkdirSync: mkdirSync4, writeFileSync: writeFileSync4 } = await import("node:fs");
+      const { dirname: dirname2, join: join5 } = await import("node:path");
+      for (const [rel, content] of Object.entries(antigravityPluginFiles2())) {
+        const dest = join5(sub ?? ".", rel);
+        mkdirSync4(dirname2(dest), { recursive: true });
+        writeFileSync4(dest, content);
+      }
       return 0;
     }
     case "show": {

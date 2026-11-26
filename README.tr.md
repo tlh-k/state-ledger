@@ -9,8 +9,8 @@
 | **Neye çözüm?** | Uzun yapay zekâ kodlama oturumlarında bağlam dolunca konuşma özetlenir (`/compact`). Bu özette alınan kararlar bulanıklaşır, **denenip başarısız olan yollar** kaybolur. Ajan da aynı hatalı çözümü tekrar tekrar dener. |
 | **Ne yapar?** | Ajanın hedefini, kararlarını, reddettiği yaklaşımları (gerekçesiyle), doğruladığı gerçekleri, odaklandığı dosyaları ve engelleri branch başına küçük bir JSON **defterde** tutar. Her compaction'dan sonra defteri ~800 token'ı geçmeyen kompakt bir blok olarak bağlama geri koyar. |
 | **Nasıl kullanılır?** | Kurduktan sonra bir şey yapmanız gerekmez. Ajan karar verdikçe ya da bir yaklaşım başarısız oldukça kendisi kayıt yapar; oturum başında ve compaction sonrasında defter otomatik eklenir. |
-| **Nasıl yüklenir?** | Claude Code'da iki komut yeter (aşağıda). Cursor, Cline ve Codex için tek bir `npx` komutu var. |
-| **Neler içermez?** | Model, embedding, vektör veritabanı, bulut ya da ek LLM çağrısı yok. Her şey yerel dosyalarda tutulur; 3 MCP aracı ve 3 kanca var. |
+| **Nasıl yüklenir?** | Claude Code ve Antigravity için hazır plugin var. Gemini CLI, GitHub Copilot, Cursor, Cline ve Codex için tek bir `npx ... init` komutu yeterli (aşağıda). |
+| **Neler içermez?** | Model, embedding, vektör veritabanı, bulut ya da ek LLM çağrısı yok. Her şey yerel dosyalarda tutulur; yalnızca 3 MCP aracı ve birkaç kanca var. |
 
 ## Neden gerekli?
 
@@ -111,6 +111,62 @@ npx -y github:tlh-k/state-ledger init --client cline
 
 Bu komut `.clinerules/state-ledger.md` dosyasını yazar ve MCP ayarı için bir JSON parçası basar. O parçayı Cline → MCP Servers → Configure ekranına yapıştırın.
 
+### Antigravity (Gemini ve diğer tüm modellerle)
+
+Antigravity için hazır bir plugin var: kancalar, MCP sunucusu, kural dosyası ve skill bir arada geliyor. Antigravity'de hangi modeli seçerseniz seçin (Gemini, Claude, …) çalışır.
+
+`agy` komutu kuruluysa:
+
+```bash
+agy plugin install https://github.com/tlh-k/state-ledger
+```
+
+`agy` yoksa, herhangi bir klasörde:
+
+```bash
+npx -y github:tlh-k/state-ledger init --client antigravity
+```
+
+Bu komut plugin'i `~/.gemini/config/plugins/state-ledger/` klasörüne kurar. Sonra Antigravity'yi yeniden başlatın.
+
+### Gemini CLI
+
+Proje klasöründe:
+
+```bash
+npx -y github:tlh-k/state-ledger init --client gemini
+```
+
+Bu komut `~/.gemini/settings.json` dosyasına MCP sunucusunu ve 4 kancayı ekler; dosyadaki diğer ayarlarınıza dokunmaz. Projeye de `GEMINI.md` kural bloğunu yazar.
+
+### GitHub Copilot (Copilot CLI ve VS Code ajan modu)
+
+Proje klasöründe:
+
+```bash
+npx -y github:tlh-k/state-ledger init --client copilot
+```
+
+Bu komut şunları yazar:
+- `~/.copilot/mcp-config.json` dosyasına MCP sunucusunu,
+- `~/.copilot/hooks/state-ledger.json` dosyasına kancaları,
+- projede `.vscode/mcp.json` dosyasına MCP sunucusunu,
+- projede `.github/copilot-instructions.md` dosyasına kural bloğunu.
+
+> `init --client gemini|copilot|antigravity` kullanıcı genelindeki ayar dosyalarına yazar (`~/.gemini`, `~/.copilot`); mevcut ayarlarınız korunur, yalnızca `state-ledger` girdisi eklenir veya güncellenir. VS Code'da Copilot kancaları önizleme (preview) aşamasındadır; kancalar çalışmazsa MCP ve kural dosyası yine çalışır. Copilot kancaları Windows için `powershell` komutu da içerir.
+>
+> Gemini CLI ve Copilot kancaları her araç çağrısında çalıştığı için, `init` paketi `~/.state-ledger/` klasörüne kopyalar ve kancaları oraya yönlendirir. Böylece kancalar hızlı ve internetsiz çalışır. Güncellemek için `init` komutunu tekrar çalıştırın. Projeye yazılan dosyalar taşınabilir `npx` komutunu kullanır, yani commit'lemek güvenlidir.
+
+### Hangi istemcide ne otomatik?
+
+| İstemci | Oturum başında enjeksiyon | Compaction sonrasında |
+| --- | --- | --- |
+| Claude Code | ✅ | ✅ hemen |
+| Gemini CLI | ✅ | ✅ bir sonraki istekte |
+| Copilot CLI / VS Code | ✅ | ✅ bir sonraki araç çağrısında |
+| Antigravity | ✅ | ⚠️ en iyi çaba: adım sayısı düşünce (checkpoint) yeniden eklenir |
+| Cursor / Cline / Codex | yalnızca kural dosyası | yalnızca kural dosyası |
+
 > Gereksinim: Node.js 20 veya üzeri. Kurulum yalnızca yerel dosyalara yazar; hesap, API anahtarı ya da bulut gerektirmez.
 
 ## Nasıl çalışır?
@@ -178,9 +234,10 @@ npx -y github:tlh-k/state-ledger reset
 ## Bilinen sınırlar
 
 - PreCompact talimatı aktif kayıt kimliklerini listeler ve özetleyiciden metinleri tekrarlamak yerine kimlikle atıf yapmasını (`see R1`) ister. Gerçekçi oturumlarda blok hiç kopyalanmadı, ama özet birkaç kaydı yine de düz yazıyla tekrar ediyor: özet başına yaklaşık 4–5 satır (önceden 5–6). Özetleyici istemcinin kendi modeli olduğu için bu tamamen önlenemiyor, yalnızca azaltılıyor.
-- Kancalar şu an yalnızca Claude Code'da çalışır. Cursor, Cline ve Codex'te kayıt, kural dosyasındaki yönergeye dayanır; blokta görünen `last_write` değeri ajanın ne zamandır kayıt yapmadığını gösterir.
+- Cursor, Cline ve Codex'te kanca yoktur; kayıt, kural dosyasındaki yönergeye dayanır. Blokta görünen `last_write` değeri ajanın ne zamandır kayıt yapmadığını gösterir.
+- Antigravity'de compaction kancası olmadığı için yeniden enjeksiyon, adım sayısının düşmesinden çıkarılır; bu davranış Antigravity dokümanında garanti edilmiyor.
 - Fork edilen bir oturumda blok bir kez fazladan görünebilir.
-- OpenCode desteği ve npm yayını v2'ye bırakıldı.
+- OpenCode desteği, Gemini CLI eklentisi (extension) biçimi ve npm yayını henüz yok.
 
 ## Tasarım dokümanları
 

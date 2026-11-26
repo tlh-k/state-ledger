@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "state-ledger": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/dist/state-ledger.mjs",
+        "serve"
+      ]
+    }
+  }
+}

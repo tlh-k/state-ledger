@@ -14,3 +14,6 @@
 | Budget | Bütçe | The 800-token ceiling (estimated as chars/3) for the rendered block. |
 | Ghost tokens | Hayalet token | Content that survives compaction even though it is no longer relevant. |
 | Fail-open | Fail-open | A hook that errors exits 0 silently instead of interrupting the session. |
+| Client | İstemci | An agent host whose hook protocol is spoken: `claude`, `gemini`, `copilot`, `antigravity` (ADR 0011). |
+| Pending re-injection | Bekleyen enjeksiyon | A per-session flag set when a client's pre-compaction hook cannot add context; the next injectable event injects the ledger once. |
+| Checkpoint | Checkpoint | Antigravity's compaction step. It is detected as a drop in `initialNumSteps` between model calls. |

@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 
 /** Minimal stdio JSON-RPC client for the bundled MCP server, already initialized. */
-async function startServer(cwd: string) {
+async function startServer(cwd: string, roots?: string[]) {
   const child = spawn(process.execPath, [BUNDLE, "serve"], { cwd, env: ENV });
   const pending = new Map<number, (msg: RpcResponse) => void>();
   createInterface({ input: child.stdout }).on("line", (line) => {
@@ -30,6 +30,11 @@ async function startServer(cwd: string) {
       msg = JSON.parse(line);
     } catch {
       return; // not a JSON-RPC frame
+    }
+    const req = msg as RpcResponse & { method?: string };
+    if (req.method === "roots/list") {
+      send({ id: req.id, result: { roots: (roots ?? []).map((p) => ({ uri: `file://${p}`, name: "ws" })) } });
+      return;
     }
     pending.get(msg.id)?.(msg);
     pending.delete(msg.id);
@@ -52,7 +57,8 @@ async function startServer(cwd: string) {
       child.kill();
     });
 
-  const init = await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } });
+  const capabilities = roots ? { roots: { listChanged: true } } : {};
+  const init = await request("initialize", { protocolVersion: "2025-06-18", capabilities, clientInfo: { name: "e2e", version: "0" } });
   send({ method: "notifications/initialized" });
   const call = async (name: string, args: object = {}) =>
     ((await request("tools/call", { name, arguments: args })).result?.content?.[0]?.text as string) ?? "";
@@ -84,6 +90,34 @@ describe("bundle: serve over stdio", () => {
   });
 });
 
+describe("bundle: workspace from MCP roots", () => {
+  it("writes the ledger into the client's workspace root, not the server's cwd", async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "sle2e-cwd-"));
+    const s = await startServer(elsewhere, [repo]);
+    try {
+      expect(await s.call("ledger_record_event", { kind: "goal", text: "via roots" })).toBe("ok goal");
+    } finally {
+      await s.stop();
+    }
+    expect(existsSync(join(repo, ".state-ledger", "feature__demo.json"))).toBe(true);
+    expect(existsSync(join(elsewhere, ".state-ledger"))).toBe(false);
+  });
+});
+
+describe("bundle: cwd in a git repo wins over MCP roots", () => {
+  it("keeps the ledger in the repo the server was started in (Claude Code behaviour unchanged)", async () => {
+    const other = mkdtempSync(join(tmpdir(), "sle2e-root-"));
+    const s = await startServer(repo, [other]);
+    try {
+      await s.call("ledger_record_event", { kind: "goal", text: "stay here" });
+    } finally {
+      await s.stop();
+    }
+    expect(existsSync(join(repo, ".state-ledger", "feature__demo.json"))).toBe(true);
+    expect(existsSync(join(other, ".state-ledger"))).toBe(false);
+  });
+});
+
 describe("bundle: hooks", () => {
   it("session-start injects the ledger of the current branch, stored under its sanitized name", async () => {
     const input = JSON.stringify({ session_id: "e2e", cwd: repo, source: "compact" });
@@ -112,6 +146,13 @@ describe("bundle: hooks", () => {
   it("post-tool-use fails open on garbage stdin and touches nothing", () => {
     expect(hook("post-tool-use", "this is not json {")).toMatchObject({ status: 0, stdout: "" });
     expect(existsSync(join(repo, ".state-ledger"))).toBe(false);
+  });
+
+  it("antigravity hooks always answer with a JSON object", () => {
+    const r = spawnSync(process.execPath, [BUNDLE, "hook", "session-start", "--client", "antigravity"], {
+      cwd: repo, input: "garbage", encoding: "utf8", env: ENV,
+    });
+    expect(r).toMatchObject({ status: 0, stdout: "{}\n" });
   });
 
   it("an unknown hook event also fails open", () => {

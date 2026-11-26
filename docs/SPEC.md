@@ -163,6 +163,17 @@ B1|Prod webhook secret'ı kullanıcıdan bekleniyor
 `/clear` sonrası defter yine enjekte edilir; SKILL.md, yeni bir göreve geçildiğinde
 `goal` + `new_task: true` kullanılmasını açıkça şart koşar.
 
+## 7.1 Diğer istemciler (ADR 0011)
+
+| İstemci | Kurulum | Oturum başı | Compaction sonrası |
+| --- | --- | --- | --- |
+| Gemini CLI | `init --client gemini` | `SessionStart` | `PreCompress` işaret koyar → sonraki `BeforeAgent` bir kez enjekte eder |
+| GitHub Copilot (CLI + VS Code) | `init --client copilot` | `sessionStart` | `preCompact` işaret koyar → sonraki `postToolUse` bir kez enjekte eder |
+| Antigravity | plugin (`agy plugin install …`) veya `init --client antigravity` | `SessionStart` (`injectSteps`) | `PreInvocation`'da `initialNumSteps` düşerse bir kez enjekte (çıkarım, en iyi çaba) |
+| Cursor / Cline / Codex | `init` | kural dosyası | kural dosyası |
+
+MCP sunucusu, istemci MCP `roots` bildiriyorsa defteri ilk çalışma alanı köküne yazar.
+
 ## 8. Hata ve sınır davranışları
 
 | Senaryo | Davranış |

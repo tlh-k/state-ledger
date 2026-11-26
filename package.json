@@ -1,6 +1,6 @@
 {
   "name": "state-ledger",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Compaction-proof cognitive state & decision ledger for coding agents (MCP + Claude Code plugin).",
   "type": "module",
   "license": "MIT",
@@ -12,7 +12,10 @@
     "skills",
     "hooks",
     ".claude-plugin",
-    "templates"
+    ".antigravity-plugin",
+    "hooks.json",
+    "mcp_config.json",
+    "rules"
   ],
   "engines": {
     "node": ">=20"

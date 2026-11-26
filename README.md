@@ -39,6 +39,47 @@ npx -y github:tlh-k/state-ledger init --client cursor   # or: cline, codex
 
 This writes the MCP server config and a short rules block (`.cursor/rules`, `.clinerules`, or `AGENTS.md`).
 
+### Antigravity (plugin: hooks + MCP + rules + skill)
+
+```bash
+agy plugin install https://github.com/tlh-k/state-ledger
+```
+
+Or, without the `agy` CLI, from a project folder:
+
+```bash
+npx -y github:tlh-k/state-ledger init --client antigravity
+```
+
+This installs the plugin into `~/.gemini/config/plugins/state-ledger/`. Restart Antigravity afterwards. It works with every model you pick in Antigravity (Gemini, Claude, …).
+
+### Gemini CLI, GitHub Copilot (CLI + VS Code agent)
+
+Run in your project folder:
+
+```bash
+npx -y github:tlh-k/state-ledger init --client gemini    # or: copilot
+```
+
+| Client | What `init` writes |
+| --- | --- |
+| Gemini CLI | `~/.gemini/settings.json` (MCP + 4 hooks), project `GEMINI.md` block |
+| Copilot | `~/.copilot/mcp-config.json`, `~/.copilot/hooks/state-ledger.json`, project `.vscode/mcp.json` and `.github/copilot-instructions.md` block |
+
+`init` writes to user-level config (`~/.gemini`, `~/.copilot`). It merges into existing files and only adds or updates the `state-ledger` entries. VS Code's Copilot agent hooks are in preview; if they don't fire, MCP and the instructions still work. Copilot hooks include a `powershell` command for Windows.
+
+Hooks run on every tool call, so `init` copies the bundle to `~/.state-ledger/` and points the hooks there, which keeps them fast and offline. Re-run `init` to update. Project files use the portable `npx` command, so they are safe to commit.
+
+### Automation by client
+
+| Client | Injection at session start | After compaction |
+| --- | --- | --- |
+| Claude Code | ✅ | ✅ `SessionStart:compact` |
+| Gemini CLI | ✅ | ✅ on the next prompt (`PreCompress` → `BeforeAgent`) |
+| Copilot CLI / VS Code | ✅ | ✅ on the next tool call (`preCompact` → `postToolUse`) |
+| Antigravity | ✅ | ⚠️ best-effort: re-injected when a checkpoint shrinks the step count |
+| Cursor / Cline / Codex | rules file only | rules file only |
+
 ## How it works
 
 | When | What happens |
@@ -92,7 +133,8 @@ state-ledger reset    # archive everything for the current branch
 ## Known limitations
 
 - The PreCompact instruction lists the active record ids and asks the summarizer to cite them (`see R1`) instead of restating them. In realistic sessions the block itself was never copied, but the summary still restates a few records in prose: about 4–5 lines per summary, down from 5–6. The summarizer is the client's model, so this is mitigated, not prevented.
-- Hooks run in Claude Code only. In Cursor, Cline and Codex, recording relies on the rules block, and the `last_write` field shows how long ago the agent last recorded.
+- Cursor, Cline and Codex have no hooks, so recording relies on the rules block there. The `last_write` field shows how long ago the agent last recorded.
+- Antigravity has no compaction hook, so re-injection is inferred from a drop in the step count, which Antigravity's docs do not guarantee.
 - A forked session may carry one extra copy of the block.
 
 ## Design
