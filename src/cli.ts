@@ -28,12 +28,9 @@ async function main(argv: string[]): Promise<number> {
     case "hook": {
       // Fail-open: any problem means "no output, exit 0" (ADR 0010).
       try {
-        let input = {};
-        try {
-          input = JSON.parse(readFileSync(0, "utf8") || "{}");
-        } catch {
-          /* no/invalid stdin */
-        }
+        // Invalid or missing stdin means we cannot trust cwd/session: do nothing.
+        const input = JSON.parse(readFileSync(0, "utf8"));
+        if (!input || typeof input !== "object") return 0;
         const out = runHook(sub as HookEvent, input);
         if (out) process.stdout.write(out + "\n");
       } catch {

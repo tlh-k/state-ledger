@@ -97,7 +97,7 @@ See [docs/SPEC.md](docs/SPEC.md) (Turkish), [docs/adr/](docs/adr) and [docs/GLOS
 
 ```bash
 npm install
-npm run check   # typecheck + tests + build
+npm run check   # typecheck + tests + build + e2e on the built bundle
 ```
 
 `dist/` is committed because Claude Code plugins install via git clone. CI fails if `dist/` is stale.

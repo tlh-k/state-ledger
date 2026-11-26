@@ -37261,11 +37261,8 @@ async function main(argv) {
     // keep running
     case "hook": {
       try {
-        let input2 = {};
-        try {
-          input2 = JSON.parse(readFileSync4(0, "utf8") || "{}");
-        } catch {
-        }
+        const input2 = JSON.parse(readFileSync4(0, "utf8"));
+        if (!input2 || typeof input2 !== "object") return 0;
         const out = runHook(sub, input2);
         if (out) process.stdout.write(out + "\n");
       } catch {
