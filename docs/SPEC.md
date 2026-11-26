@@ -62,6 +62,7 @@ Dizin içinde `*` içeren bir `.gitignore` bulunur; defter commit'lere girmez.
 | `<branch>.archive.jsonl` | Arşive taşınan kayıtlar (neden ile) |
 | `<branch>.lock` | Yazma kilidi |
 | `counters/<session_id>` | PostToolUse hatırlatma sayacı (kilitsiz) |
+| `sessions/<session_id>` | O oturuma son enjekte edilen defterin özeti (kilitsiz) |
 
 Branch adı dosya adına çevrilirken `/` → `__`, `[A-Za-z0-9._-]` dışındaki karakterler → `-`.
 Detached HEAD → `detached`; git yoksa → `default`.
@@ -144,7 +145,11 @@ B1|Prod webhook secret'ı kullanıcıdan bekleniyor
 
 1. **`SessionStart`** (`startup | resume | clear | compact | fork`): defter boş değilse blok
    `hookSpecificOutput.additionalContext` olarak eklenir — **mesaj içeriğine**, sistem istemine değil;
-   KV cache ön eki korunur. Oturum ortasında araç listesi değişmez.
+   KV cache ön eki korunur. Oturum ortasında araç listesi değişmez. Yalnızca `resume` tekilleştirilir:
+   transcript bloğu zaten içerdiği için defter o oturuma en son enjekte edilenle aynıysa atlanır
+   (oturum başına `sessions/<session_id>` özeti, başlık satırı hariç). `startup`, `clear`, `compact`
+   ve `fork` her zaman enjekte eder (bağlam boştur; fork'ta üst oturum kimliği bilinmez). Özet
+   okunamaz/yazılamazsa veya `session_id` yoksa yine enjekte edilir.
 2. **Oturum içi:** ajan SKILL.md'ye göre `ledger_record_event` çağırır. `PostToolUse` kancası,
    son defter yazımından beri `STATE_LEDGER_REMIND_EVERY` (varsayılan 25, `0` = kapalı) araç çağrısı
    geçtiyse akışı kesmeden tek satır hatırlatma ekler ve sayacı sıfırlar. Sayaç ana defterin

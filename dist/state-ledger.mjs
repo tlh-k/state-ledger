@@ -7602,6 +7602,7 @@ function openStore(cwd, env = process.env, opts = {}) {
 }
 
 // src/hooks.ts
+import { createHash } from "node:crypto";
 import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 var SESSION_HEADER = "Persisted state ledger for this branch (survives compaction). Do not retry rejected approaches. Keep it current with ledger_record_event; on a new task use kind=goal with new_task=true.";
@@ -7613,6 +7614,7 @@ function runHook(event, input2, env = process.env, opts = {}) {
     case "session-start": {
       const block = openStore(cwd, env, opts).render();
       if (!block) return "";
+      if (!shouldInject(cwd, input2, block, env)) return "";
       return JSON.stringify({
         hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `${SESSION_HEADER}
 ${block}` }
@@ -7626,15 +7628,35 @@ ${block}` }
       return postToolUse(cwd, input2, env);
   }
 }
+function shouldInject(cwd, input2, block, env) {
+  if (!input2.session_id) return true;
+  try {
+    const digest = createHash("sha256").update(block.slice(block.indexOf("\n") + 1)).digest("hex");
+    const file2 = sessionFile(cwd, env, "sessions", input2.session_id);
+    let seen = "";
+    try {
+      seen = readFileSync2(file2, "utf8");
+    } catch {
+    }
+    if (input2.source === "resume" && seen === digest) return false;
+    writeFileSync2(file2, digest);
+  } catch {
+  }
+  return true;
+}
+function sessionFile(cwd, env, kind, sessionId) {
+  const root = resolveLocation(cwd, env).dir;
+  const dir = join3(root, kind);
+  if (!existsSync2(dir)) mkdirSync2(dir, { recursive: true });
+  const gi = join3(root, ".gitignore");
+  if (!existsSync2(gi)) writeFileSync2(gi, "*\n");
+  return join3(dir, sanitizeBranch(sessionId));
+}
 function postToolUse(cwd, input2, env) {
   const raw = env.STATE_LEDGER_REMIND_EVERY;
   const every = raw === void 0 || raw === "" ? DEFAULT_REMIND_EVERY : Number(raw);
   if (!Number.isFinite(every) || every <= 0) return "";
-  const dir = join3(resolveLocation(cwd, env).dir, "counters");
-  if (!existsSync2(dir)) mkdirSync2(dir, { recursive: true });
-  const gi = join3(dir, "..", ".gitignore");
-  if (!existsSync2(gi)) writeFileSync2(gi, "*\n");
-  const file2 = join3(dir, sanitizeBranch(input2.session_id || "unknown"));
+  const file2 = sessionFile(cwd, env, "counters", input2.session_id || "unknown");
   const tool = input2.tool_name || "";
   if (tool === "ledger_record_event" || tool.endsWith("__ledger_record_event")) {
     writeFileSync2(file2, "0");
@@ -37199,7 +37221,7 @@ function callTool(name, args, cwd, env = process.env, opts = {}) {
 }
 
 // src/version.ts
-var VERSION = "0.1.0";
+var VERSION = "0.2.0";
 
 // src/server.ts
 async function serve() {

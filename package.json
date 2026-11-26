@@ -1,6 +1,6 @@
 {
   "name": "state-ledger",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Compaction-proof cognitive state & decision ledger for coding agents (MCP + Claude Code plugin).",
   "type": "module",
   "license": "MIT",

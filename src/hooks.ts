@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClockOptions, openStore } from "./context.js";
@@ -33,6 +34,7 @@ export function runHook(event: HookEvent, input: HookInput, env: NodeJS.ProcessE
     case "session-start": {
       const block = openStore(cwd, env, opts).render();
       if (!block) return "";
+      if (!shouldInject(cwd, input, block, env)) return "";
       return JSON.stringify({
         hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `${SESSION_HEADER}\n${block}` },
       });
@@ -46,17 +48,50 @@ export function runHook(event: HookEvent, input: HookInput, env: NodeJS.ProcessE
   }
 }
 
+/**
+ * On `resume` the transcript already holds the block from an earlier injection, so an
+ * unchanged ledger is skipped instead of stacking a ghost copy. Every other source
+ * (startup, clear, compact, fork) injects: the context is empty, or (fork) the parent's
+ * session id is unknown. Best-effort: any failure to read or record the digest injects.
+ */
+function shouldInject(cwd: string, input: HookInput, block: string, env: NodeJS.ProcessEnv): boolean {
+  if (!input.session_id) return true;
+  try {
+    // Hash the body only: the header carries last_write, which changes every minute.
+    const digest = createHash("sha256").update(block.slice(block.indexOf("\n") + 1)).digest("hex");
+    const file = sessionFile(cwd, env, "sessions", input.session_id);
+    let seen = "";
+    try {
+      seen = readFileSync(file, "utf8");
+    } catch {
+      /* first injection in this session */
+    }
+    if (input.source === "resume" && seen === digest) return false;
+    writeFileSync(file, digest);
+  } catch {
+    /* cannot record: inject anyway */
+  }
+  return true;
+}
+
+/** Path of a per-session file under .state-ledger/<kind>/ (directory created on demand, git-ignored). */
+function sessionFile(cwd: string, env: NodeJS.ProcessEnv, kind: "sessions" | "counters", sessionId: string): string {
+  const root = resolveLocation(cwd, env).dir;
+  const dir = join(root, kind);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  const gi = join(root, ".gitignore");
+  if (!existsSync(gi)) writeFileSync(gi, "*\n");
+  // Session ids are opaque; reuse the branch sanitizer to get a safe file name.
+  return join(dir, sanitizeBranch(sessionId));
+}
+
 function postToolUse(cwd: string, input: HookInput, env: NodeJS.ProcessEnv): string {
   const raw = env.STATE_LEDGER_REMIND_EVERY;
   const every = raw === undefined || raw === "" ? DEFAULT_REMIND_EVERY : Number(raw);
   if (!Number.isFinite(every) || every <= 0) return "";
 
   // Lock-free per-session counter, separate from the ledger lock (ADR 0009).
-  const dir = join(resolveLocation(cwd, env).dir, "counters");
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const gi = join(dir, "..", ".gitignore");
-  if (!existsSync(gi)) writeFileSync(gi, "*\n");
-  const file = join(dir, sanitizeBranch(input.session_id || "unknown"));
+  const file = sessionFile(cwd, env, "counters", input.session_id || "unknown");
 
   const tool = input.tool_name || "";
   if (tool === "ledger_record_event" || tool.endsWith("__ledger_record_event")) {

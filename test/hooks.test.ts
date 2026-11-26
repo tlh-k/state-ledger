@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runHook } from "../src/hooks.js";
@@ -34,12 +34,66 @@ describe("session-start hook", () => {
     const block = callTool("ledger_get_state", {}, root, env, read).text;
     expect(block.startsWith("<state-ledger branch=default last_write=5m>\ngoal: Ödeme")).toBe(true);
     for (const source of ["startup", "resume", "clear", "compact", "fork"]) {
-      const out = JSON.parse(runHook("session-start", { ...base(), source }, env, read));
+      const out = JSON.parse(runHook("session-start", { ...base(), session_id: `s-${source}`, source }, env, read));
       expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
       const [header, ...rest] = (out.hookSpecificOutput.additionalContext as string).split("\n");
       expect(header).toMatch(/new_task=true/);
       expect(rest.join("\n")).toBe(block);
     }
+  });
+});
+
+describe("session-start dedupe", () => {
+  const start = (source: string, session_id = "s1") => runHook("session-start", { session_id, cwd: root, source }, env);
+
+  it("does not re-inject an unchanged ledger on resume of the same session", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    expect(start("startup")).not.toBe("");
+    expect(start("resume")).toBe("");
+    expect(start("resume", "s2")).not.toBe("");
+  });
+
+  it("re-injects on resume once the ledger has changed", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    start("startup");
+    callTool("ledger_record_event", { kind: "decision", text: "d" }, root, env);
+    expect(start("resume")).toContain("D1|d|");
+    expect(start("resume")).toBe("");
+  });
+
+  it("always injects on startup, even with a reused session id", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    expect(start("startup")).not.toBe("");
+    expect(start("startup")).not.toBe("");
+  });
+
+  it("still injects when the dedupe record cannot be written", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    // a file where the sessions directory should be makes every dedupe write fail
+    writeFileSync(join(root, ".state-ledger", "sessions"), "not a dir");
+    expect(start("startup")).toContain("goal: g");
+    expect(start("resume")).toContain("goal: g");
+  });
+
+  it("never dedupes when the session id is missing", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    const noId = () => runHook("session-start", { cwd: root, source: "startup" }, env);
+    expect(noId()).not.toBe("");
+    expect(noId()).not.toBe("");
+  });
+
+  it("injects into a fork, which arrives with a new session id", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    start("startup", "parent");
+    expect(start("fork", "child")).not.toBe("");
+  });
+
+  it("always injects after compact and clear, which empty the context", () => {
+    callTool("ledger_record_event", { kind: "goal", text: "g" }, root, env);
+    start("startup");
+    expect(start("compact")).not.toBe("");
+    expect(start("compact")).not.toBe("");
+    expect(start("clear")).not.toBe("");
   });
 });
 

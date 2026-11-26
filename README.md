@@ -1,6 +1,6 @@
 # state-ledger
 
-**A compaction-proof decision ledger for coding agents.**
+**A compaction-proof decision ledger for coding agents.** · [Türkçe](README.tr.md)
 
 When a long agent session hits `/compact`, the natural-language summary loses what matters most: which decisions were settled, which approaches **already failed and why**, and what was verified. The agent then retries a failed fix and spirals.
 
@@ -43,7 +43,7 @@ This writes the MCP server config and a short rules block (`.cursor/rules`, `.cl
 
 | When | What happens |
 | --- | --- |
-| Session start (`startup`, `resume`, `clear`, `compact`, `fork`) | If the ledger is non-empty, it is added as **message content** (never the system prompt), so the KV-cache prefix stays intact. |
+| Session start (`startup`, `resume`, `clear`, `compact`, `fork`) | If the ledger is non-empty, it is added as **message content** (never the system prompt), so the KV-cache prefix stays intact. On `resume` it is skipped if this session already received the same content; every other source always injects. |
 | During work | The agent calls `ledger_record_event` (guided by the skill/rules). After 25 tool calls without a record, a one-line reminder is added. |
 | `PreCompact` | The ledger is pruned to budget, and the summarizer is told not to restate ledger items. |
 | After compaction | `SessionStart:compact` re-injects the cleaned ledger. |
@@ -88,6 +88,12 @@ When the render exceeds 800 tokens, verified facts and then files are trimmed. T
 state-ledger show     # print the block for the current branch
 state-ledger reset    # archive everything for the current branch
 ```
+
+## Known limitations
+
+- The PreCompact instruction reaches the summarizer, but the summarizer does not always follow it. If the ledger itself was the topic of the conversation, the summary may still restate it.
+- Hooks run in Claude Code only. In Cursor, Cline and Codex, recording relies on the rules block, and the `last_write` field shows how long ago the agent last recorded.
+- A forked session may carry one extra copy of the block.
 
 ## Design
 
