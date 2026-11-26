@@ -1,4 +1,4 @@
-import { openStore } from "./context.js";
+import { type SeamOptions, openStore } from "./context.js";
 import { LedgerError, type RecordInput } from "./ledger.js";
 import { LockTimeoutError } from "./lock.js";
 
@@ -21,9 +21,15 @@ export const TOOL_DESCRIPTIONS = {
 export type ToolName = keyof typeof TOOL_DESCRIPTIONS;
 
 /** Transport-independent tool dispatcher; never throws. */
-export function callTool(name: ToolName, args: Record<string, unknown>, cwd: string, env: NodeJS.ProcessEnv = process.env): ToolResult {
+export function callTool(
+  name: ToolName,
+  args: Record<string, unknown>,
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: SeamOptions = {},
+): ToolResult {
   try {
-    const store = openStore(cwd, env);
+    const store = openStore(cwd, env, opts);
     const warn = () => (store.warnings.length ? store.warnings.join("\n") + "\n" : "");
     switch (name) {
       case "ledger_get_state": {

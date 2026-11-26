@@ -7590,10 +7590,15 @@ function validate(i) {
 }
 
 // src/context.ts
-function openStore(cwd, env = process.env) {
+function openStore(cwd, env = process.env, opts = {}) {
   const loc = resolveLocation(cwd, env);
   const wait = Number(env.STATE_LEDGER_LOCK_WAIT_MS);
-  return new LedgerStore({ dir: loc.dir, branch: loc.branch, lock: Number.isFinite(wait) && wait > 0 ? { waitMs: wait } : {} });
+  return new LedgerStore({
+    dir: loc.dir,
+    branch: loc.branch,
+    lock: Number.isFinite(wait) && wait > 0 ? { waitMs: wait } : {},
+    ...opts.now ? { now: opts.now } : {}
+  });
 }
 
 // src/hooks.ts
@@ -7602,11 +7607,11 @@ import { join as join3 } from "node:path";
 var SESSION_HEADER = "Persisted state ledger for this branch (survives compaction). Do not retry rejected approaches. Keep it current with ledger_record_event; on a new task use kind=goal with new_task=true.";
 var SUMMARY_INSTRUCTION = "A structured state ledger (goal, decisions, rejected approaches, verified facts, active files, blockers) is re-injected after compaction. Do not restate those items in the summary; focus on everything else.";
 var DEFAULT_REMIND_EVERY = 25;
-function runHook(event, input2, env = process.env) {
+function runHook(event, input2, env = process.env, opts = {}) {
   const cwd = input2.cwd || process.cwd();
   switch (event) {
     case "session-start": {
-      const block = openStore(cwd, env).render();
+      const block = openStore(cwd, env, opts).render();
       if (!block) return "";
       return JSON.stringify({
         hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `${SESSION_HEADER}
@@ -7614,7 +7619,7 @@ ${block}` }
       });
     }
     case "pre-compact": {
-      const { block } = openStore(cwd, env).prepareHandoff();
+      const { block } = openStore(cwd, env, opts).prepareHandoff();
       return block ? SUMMARY_INSTRUCTION : "";
     }
     case "post-tool-use":
@@ -37163,9 +37168,9 @@ var TOOL_DESCRIPTIONS = {
   ledger_record_event: "Record one ledger event. kind: goal | decision | rejected (needs reason) | verified | file (text=path, ref=focus) | blocker. text <=200 chars, ref <=120. supersedes=<same-kind id> replaces a record; resolves=<B id> closes a blocker (kind=blocker); new_task=true with kind=goal archives everything and starts fresh.",
   ledger_prepare_handoff: "Prune the ledger to its budget (archiving overflow) and return the block to carry across a context reset."
 };
-function callTool(name, args, cwd, env = process.env) {
+function callTool(name, args, cwd, env = process.env, opts = {}) {
   try {
-    const store = openStore(cwd, env);
+    const store = openStore(cwd, env, opts);
     const warn = () => store.warnings.length ? store.warnings.join("\n") + "\n" : "";
     switch (name) {
       case "ledger_get_state": {

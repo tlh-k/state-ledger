@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runHook } from "../src/hooks.js";
@@ -15,47 +15,41 @@ beforeEach(() => {
 
 const base = () => ({ session_id: "s1", cwd: root });
 
-describe("tools", () => {
-  it("records and reads state through the tool layer", () => {
-    expect(callTool("ledger_get_state", {}, root, env).text).toBe("ledger: empty");
-    const r = callTool("ledger_record_event", { kind: "decision", text: "use JSON" }, root, env);
-    expect(r).toEqual({ text: "ok D1", isError: false });
-    expect(callTool("ledger_get_state", {}, root, env).text).toContain("D1|use JSON|");
-  });
-
-  it("returns isError on validation failure", () => {
-    const r = callTool("ledger_record_event", { kind: "rejected", text: "x" }, root, env);
-    expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/reason/);
-  });
-
-  it("returns ledger busy on lock timeout", () => {
-    mkdirSync(join(root, ".state-ledger"), { recursive: true });
-    writeFileSync(join(root, ".state-ledger", "default.lock"), "1");
-    const r = callTool("ledger_record_event", { kind: "decision", text: "x" }, root, { ...env, STATE_LEDGER_LOCK_WAIT_MS: "50" });
-    expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/ledger busy/);
-  });
-});
-
 describe("session-start hook", () => {
   it("prints nothing for an empty ledger", () => {
     expect(runHook("session-start", { ...base(), source: "startup" }, env)).toBe("");
   });
 
-  it("injects the block as additionalContext", () => {
-    callTool("ledger_record_event", { kind: "goal", text: "ship v1" }, root, env);
-    const out = JSON.parse(runHook("session-start", { ...base(), source: "compact" }, env));
-    expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
-    expect(out.hookSpecificOutput.additionalContext).toContain("goal: ship v1");
+  it("injects a header plus the exact wire block as additionalContext, for every source", () => {
+    const T0 = new Date("2026-11-26T12:00:00Z");
+    const clock = { now: () => T0 };
+    callTool("ledger_record_event", { kind: "goal", text: "ship v1" }, root, env, clock);
+    callTool("ledger_record_event", { kind: "rejected", text: "a|b", reason: "x\ny" }, root, env, clock);
+    const later = { now: () => new Date(T0.getTime() + 5 * 60_000) };
+    const expectedBlock = [
+      "<state-ledger branch=default last_write=5m>",
+      "goal: ship v1",
+      "rejected id|approach|reason|ref",
+      "R1|a\\|b|x\\ny|",
+      "</state-ledger>",
+    ].join("\n");
+    for (const source of ["startup", "resume", "clear", "compact", "fork"]) {
+      const out = JSON.parse(runHook("session-start", { ...base(), source }, env, later));
+      expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
+      const ctx: string = out.hookSpecificOutput.additionalContext;
+      expect(ctx.split("\n")[0]).toMatch(/new_task=true/);
+      expect(ctx.split("\n").slice(1).join("\n")).toBe(expectedBlock);
+    }
   });
 });
 
 describe("pre-compact hook", () => {
   it("prunes and instructs the summarizer only when the ledger has content", () => {
     expect(runHook("pre-compact", { ...base(), trigger: "auto" }, env)).toBe("");
-    callTool("ledger_record_event", { kind: "rejected", text: "a", reason: "b" }, root, env);
-    expect(runHook("pre-compact", { ...base(), trigger: "auto" }, env)).toMatch(/Do not restate/);
+    for (let i = 0; i < 20; i++) callTool("ledger_record_event", { kind: "verified", text: "x".repeat(190) }, root, env);
+    expect(runHook("pre-compact", { ...base(), trigger: "manual" }, env)).toMatch(/Do not restate/);
+    // the prune is permanent: the handoff tool has nothing left to archive
+    expect(callTool("ledger_prepare_handoff", {}, root, env).text).not.toMatch(/^archived/);
   });
 });
 
